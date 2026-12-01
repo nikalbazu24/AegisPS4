@@ -3,10 +3,14 @@
 
 package com.aegisps4.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,8 +21,15 @@ import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
 import com.aegisps4.core.dualscreen.SecondaryDisplayManager
 import com.aegisps4.core.dualscreen.ThorCompanionPresentation
 import com.aegisps4.core.protocol.ControllerSnapshot
+import com.aegisps4.core.runtime.AegisUnixServerSocket
 import com.aegisps4.core.runtime.DeviceHardwareProfile
+import com.aegisps4.core.runtime.DriverManager
+import com.aegisps4.core.runtime.FirmwareValidationReport
+import com.aegisps4.core.runtime.FirmwareValidator
+import com.aegisps4.core.runtime.GameLibraryRepository
 import com.aegisps4.core.runtime.HardwareProfiler
+import com.aegisps4.core.runtime.InstalledPs4Game
+import com.aegisps4.core.runtime.InstalledVulkanDriver
 import com.aegisps4.core.runtime.LiveMemorySnapshot
 import com.aegisps4.core.runtime.PerformanceTier
 import com.aegisps4.core.runtime.RuntimeStatus
@@ -32,6 +43,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private lateinit var runtimeStorage: RuntimeStorage
+    private lateinit var gameLibrary: GameLibraryRepository
+    private lateinit var driverManager: DriverManager
+    private lateinit var firmwareValidator: FirmwareValidator
     private lateinit var secondaryDisplayManager: SecondaryDisplayManager
     private var companionPresentation: ThorCompanionPresentation? = null
 
@@ -39,26 +53,38 @@ class MainActivity : ComponentActivity() {
     private var selectedTier by mutableStateOf(PerformanceTier.THOR_PRO_12GB)
     private var runtimeStatus by mutableStateOf<RuntimeStatus?>(null)
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
+    private var installedGames by mutableStateOf<List<InstalledPs4Game>>(emptyList())
+    private var installedDrivers by mutableStateOf<List<InstalledVulkanDriver>>(emptyList())
+    private var selectedDriverId by mutableStateOf<String?>(null)
+    private var firmwareReport by mutableStateOf<FirmwareValidationReport?>(null)
     private var secondaryDisplayInfo by mutableStateOf<SecondaryDisplayInfo?>(null)
     private var dualScreenEnabled by mutableStateOf(true)
     private var lastTouchpadWireLine by mutableStateOf("Toca la pantalla inferior (AYN Thor) para probar el Touchpad DS4...")
-    private var extractionMessage by mutableStateOf<String?>(null)
+    private var statusBannerMessage by mutableStateOf<String?>(null)
     private var isExtracting by mutableStateOf(false)
     private var inputSequence by mutableLongStateOf(0L)
+
+    private val pickDriverZipLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            importDriverArchive(uri)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         runtimeStorage = RuntimeStorage(this)
+        gameLibrary = GameLibraryRepository(runtimeStorage)
+        driverManager = DriverManager(runtimeStorage)
+        firmwareValidator = FirmwareValidator(runtimeStorage)
         secondaryDisplayManager = SecondaryDisplayManager(this)
 
         val profile = HardwareProfiler.inspect(this)
         hardwareProfile = profile
         selectedTier = profile.recommendedTier
-        runtimeStatus = runtimeStorage.inspectStatus()
-        liveMemory = HardwareProfiler.readLiveMemory(this)
-        secondaryDisplayInfo = secondaryDisplayManager.inspectSecondaryDisplay()
-
+        refreshAllState()
         startTelemetryLoop()
 
         setContent {
@@ -70,6 +96,15 @@ class MainActivity : ComponentActivity() {
                     pushCompanionTelemetry()
                 },
                 runtimeStatus = runtimeStatus,
+                nativeBridgeLoaded = AegisUnixServerSocket.isNativeBridgeLoaded,
+                installedGames = installedGames,
+                installedDrivers = installedDrivers,
+                selectedDriverId = selectedDriverId,
+                onSelectDriver = { id -> selectedDriverId = id },
+                onImportDriverZip = {
+                    pickDriverZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                },
+                firmwareReport = firmwareReport,
                 liveMemory = liveMemory,
                 secondaryDisplayInfo = secondaryDisplayInfo,
                 dualScreenEnabled = dualScreenEnabled,
@@ -82,13 +117,12 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 lastTouchpadWireLine = lastTouchpadWireLine,
-                extractionMessage = extractionMessage,
+                statusBannerMessage = statusBannerMessage,
                 isExtracting = isExtracting,
                 onExtractRuntime = { extractBundledRuntime() },
-                onRefreshStatus = {
-                    runtimeStatus = runtimeStorage.inspectStatus()
-                    secondaryDisplayInfo = secondaryDisplayManager.inspectSecondaryDisplay()
-                },
+                onRefreshStatus = { refreshAllState() },
+                onLaunchGame = { game -> launchSession(game) },
+                onLaunchSandboxSession = { launchSession(null) },
             )
         }
     }
@@ -107,6 +141,61 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         secondaryDisplayManager.stopObserving()
         detachCompanionDisplay()
+    }
+
+    private fun refreshAllState() {
+        runtimeStatus = runtimeStorage.inspectStatus()
+        installedGames = gameLibrary.scanGames()
+        installedDrivers = driverManager.listDrivers()
+        if (selectedDriverId == null) {
+            selectedDriverId = installedDrivers.firstOrNull()?.id
+        }
+        firmwareReport = firmwareValidator.inspect()
+        liveMemory = HardwareProfiler.readLiveMemory(this)
+        secondaryDisplayInfo = secondaryDisplayManager.inspectSecondaryDisplay()
+    }
+
+    private fun launchSession(game: InstalledPs4Game?) {
+        val activeDriver = installedDrivers.firstOrNull { it.id == selectedDriverId }
+        val intent = Intent(this, GameSessionActivity::class.java).apply {
+            putExtra(GameSessionActivity.EXTRA_GAME_TITLE, game?.title ?: "AegisPS4 Sandbox (AYN Thor)")
+            putExtra(GameSessionActivity.EXTRA_TITLE_ID, game?.titleId ?: "SANDBOX")
+            putExtra(GameSessionActivity.EXTRA_RESOLUTION_HEIGHT, selectedTier.defaultResolutionHeight)
+            putExtra(GameSessionActivity.EXTRA_PRESET_LABEL, selectedTier.label)
+            game?.let { putExtra(GameSessionActivity.EXTRA_EBOOT_PATH, it.ebootFile.absolutePath) }
+            activeDriver?.let { putExtra(GameSessionActivity.EXTRA_DRIVER_PATH, it.libraryFile.absolutePath) }
+        }
+        startActivity(intent)
+    }
+
+    private fun importDriverArchive(uri: Uri) {
+        val displayName = resolveFileName(uri).removeSuffix(".zip")
+        statusBannerMessage = "Importando driver Vulkan '$displayName'..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    driverManager.importDriverZip(stream, displayName)
+                } ?: Result.failure(IllegalStateException("No se pudo abrir el archivo seleccionado"))
+            }
+            refreshAllState()
+            statusBannerMessage = result.fold(
+                onSuccess = { driver ->
+                    selectedDriverId = driver.id
+                    "Driver importado: ${driver.name} (${driver.version})"
+                },
+                onFailure = { err -> "Error importando driver: ${err.message}" },
+            )
+        }
+    }
+
+    private fun resolveFileName(uri: Uri): String {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) return cursor.getString(idx)
+            }
+        }
+        return "turnip_driver"
     }
 
     private fun startTelemetryLoop() {
@@ -160,7 +249,7 @@ class MainActivity : ComponentActivity() {
                 fps = 0,
                 memory = liveMemory,
                 activePresetLabel = selectedTier.label,
-                sessionState = if (runtimeStatus?.isReadyToLaunch == true) "READY" else "PHASE-0",
+                sessionState = if (runtimeStatus?.isReadyToLaunch == true) "READY" else "PHASE-1",
             ),
         )
     }
@@ -168,18 +257,18 @@ class MainActivity : ComponentActivity() {
     private fun extractBundledRuntime() {
         if (isExtracting) return
         isExtracting = true
-        extractionMessage = "Extrayendo runtime ARM64 (rootfs glibc + shadps4-arm64)..."
+        statusBannerMessage = "Extrayendo runtime ARM64 (rootfs glibc + shadps4-arm64)..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runtimeStorage.extractBundledRuntime { count ->
                     runOnUiThread {
-                        extractionMessage = "Extrayendo runtime ARM64... ($count archivos)"
+                        statusBannerMessage = "Extrayendo runtime ARM64... ($count archivos)"
                     }
                 }
             }
             isExtracting = false
-            runtimeStatus = runtimeStorage.inspectStatus()
-            extractionMessage = result.fold(
+            refreshAllState()
+            statusBannerMessage = result.fold(
                 onSuccess = { count -> "Runtime listo: $count archivos extraidos correctamente." },
                 onFailure = { err -> "Error extrayendo runtime: ${err.message}" },
             )
