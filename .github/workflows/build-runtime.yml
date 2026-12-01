@@ -69,8 +69,12 @@ jobs:
         working-directory: /tmp/shadps4-arm64
         run: |
           mkdir -p /tmp/aegis-dist
-          RUNTIME_ZIP=$(find runtime/out runtime/build -maxdepth 3 -name 'runtime*.zip' | head -n 1)
-          test -n "$RUNTIME_ZIP" || { echo "runtime.zip not found"; find runtime -maxdepth 3; exit 1; }
+          RUNTIME_ZIP="android/BachataS4/app/src/main/assets/runtime/runtime.zip"
+          if [[ ! -f "$RUNTIME_ZIP" ]]; then
+            RUNTIME_ZIP=$(find . -maxdepth 7 -name 'runtime*.zip' | head -n 1)
+          fi
+          test -n "$RUNTIME_ZIP" && test -f "$RUNTIME_ZIP" || { echo "runtime.zip not found"; exit 1; }
+          echo "Found runtime archive: $RUNTIME_ZIP"
           cp "$RUNTIME_ZIP" /tmp/aegis-dist/runtime.zip
           unzip -p /tmp/aegis-dist/runtime.zip host/ld-linux-aarch64.so.1 > /tmp/aegis-dist/libaegis_host_loader.so
           chmod 755 /tmp/aegis-dist/libaegis_host_loader.so
