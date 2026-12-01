@@ -62,12 +62,16 @@ jobs:
         run: |
           bash scripts/prepare-runtime.sh runtime-work/runtime.zip
 
+      - name: Fetch Phase 1b native host sources (bachata-xserver, vortek, libadrenotools)
+        run: |
+          bash scripts/fetch-native-sources.sh
+
       - name: Run Kotlin & Protocol Unit Tests
         working-directory: android
         run: |
           gradle :core:protocol:test :core:runtime:testDebugUnitTest --stacktrace
 
-      - name: Assemble AegisPS4 Debug APK (with NDK AF_UNIX bridge)
+      - name: Assemble AegisPS4 Debug APK (with full NDK Phase 1b stack)
         working-directory: android
         run: |
           gradle :app:assembleDebug -PaegisEnableNdk=true --stacktrace

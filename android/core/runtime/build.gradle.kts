@@ -24,6 +24,15 @@ android {
         }
     }
 
+    val xserverJavaDir = file("../../native-deps/bachata-xserver/java")
+    if (xserverJavaDir.isDirectory) {
+        sourceSets {
+            getByName("main") {
+                java.srcDir(xserverJavaDir)
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -36,6 +45,8 @@ android {
 
 dependencies {
     api(project(":core:protocol"))
+    implementation("androidx.annotation:annotation:1.8.2")
+    implementation("androidx.collection:collection:1.4.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }
