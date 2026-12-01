@@ -41,8 +41,9 @@ class RuntimeStorage(private val context: Context) {
     val logsDir: File = File(storageRoot, "logs")
 
     val controlSocketFile: File = File(runDir, "control.sock")
-    val alsaSocketFile: File = File(runDir, "alsa.sock")
-    val vortekSocketFile: File = File(runDir, "vortek.sock")
+    val alsaSocketFile: File = File(storageRoot, "tmp/.sound/AS0")
+    val vortekSocketFile: File = File(storageRoot, "tmp/.vortek/V0")
+    val sysvshmSocketFile: File = File(storageRoot, "tmp/.sysvshm/SM0")
 
     val emulatorBinary: File = File(rootfsDir, "bin/shadps4-arm64")
     val vortekIcdJson: File = File(rootfsDir, "host/vulkan/icd.d/vortek.json")

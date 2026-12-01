@@ -87,12 +87,15 @@ class GameSessionActivity : ComponentActivity() {
     private val inputMapper = GamepadInputMapper()
 
     private var companionPresentation: ThorCompanionPresentation? = null
+    private var hostServices: com.aegisps4.core.runtime.AegisHostServices? = null
     private var unixSocketServer: AegisUnixServerSocket? = null
     private var emulatorProcess: Process? = null
 
     private var gameTitle by mutableStateOf("AegisPS4 Test Session")
     private var titleId by mutableStateOf("SANDBOX")
     private var presetLabel by mutableStateOf("Thor Pro 12 GB")
+    private var activeTier: com.aegisps4.core.runtime.PerformanceTier =
+        com.aegisps4.core.runtime.PerformanceTier.THOR_PRO_12GB
     private var sessionState by mutableStateOf(SessionStateSnapshot())
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var lastInputLine by mutableStateOf("Mueve los sticks de tu AYN Thor o toca la pantalla inferior...")
@@ -109,6 +112,9 @@ class GameSessionActivity : ComponentActivity() {
         gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "AegisPS4 Sandbox Session"
         titleId = intent.getStringExtra(EXTRA_TITLE_ID) ?: "SANDBOX"
         presetLabel = intent.getStringExtra(EXTRA_PRESET_LABEL) ?: "Thor Pro 12 GB"
+        activeTier = com.aegisps4.core.runtime.PerformanceTier.entries
+            .firstOrNull { it.label == presetLabel }
+            ?: com.aegisps4.core.runtime.PerformanceTier.THOR_PRO_12GB
         val resolutionHeight = intent.getIntExtra(EXTRA_RESOLUTION_HEIGHT, 540)
         val ebootPath = intent.getStringExtra(EXTRA_EBOOT_PATH)
         val driverPath = intent.getStringExtra(EXTRA_DRIVER_PATH)
@@ -169,6 +175,7 @@ class GameSessionActivity : ComponentActivity() {
         super.onDestroy()
         runCatching { emulatorProcess?.destroy() }
         runCatching { unixSocketServer?.close() }
+        runCatching { hostServices?.close() }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -211,6 +218,22 @@ class GameSessionActivity : ComponentActivity() {
             appendLog("Runtime ARM64 incompleto (loader=${status.hostLoaderPresent}, rootfs=${status.rootfsExtracted}, bin=${status.emulatorBinaryPresent}).")
             return
         }
+
+        val width16x9 = (resolutionHeight * 16) / 9
+        val services = com.aegisps4.core.runtime.AegisHostServices(
+            context = this,
+            storage = storage,
+            width = width16x9,
+            height = resolutionHeight,
+            tier = activeTier,
+            customVulkanDriver = customDriver,
+        )
+        hostServices = services
+        services.start().onFailure { err ->
+            appendLog("Host X11/ALSA/Vortek no disponible aún: ${err.message}")
+            return
+        }
+        appendLog("Servicios nativos activos: X11 (:0), SysVSHM, ALSA y Vortek Vulkan (${width16x9}x${resolutionHeight}).")
 
         val ipcServer = AegisUnixServerSocket(storage.controlSocketFile, sessionCoordinator)
         unixSocketServer = ipcServer

@@ -48,6 +48,7 @@ if(EXISTS "${BACHATA_XSERVER_DIR}/CMakeLists.txt"
         -DVK_USE_PLATFORM_ANDROID_KHR
     )
     target_include_directories(vortekrenderer PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/compat"
         "${VORTEK_SERVER_DIR}/include"
         "${BACHATA_XSERVER_DIR}/include"
         "${LIBADRENOTOOLS_DIR}/include"
