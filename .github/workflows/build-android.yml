@@ -1,0 +1,80 @@
+name: Build AegisPS4 Android APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      runtime_run_id:
+        description: "Optional workflow run ID from 'Build ARM64 Runtime' to bundle inside APK"
+        required: false
+        default: ""
+      runtime_zip_url:
+        description: "Optional direct URL to a runtime.zip archive to bundle inside APK"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-android:
+    name: Unit Tests & Build Debug APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout AegisPS4
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+
+      - name: Download runtime artifact from workflow run (optional)
+        if: ${{ inputs.runtime_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: aegis-runtime-arm64
+          run-id: ${{ inputs.runtime_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: runtime-work
+
+      - name: Download runtime from direct URL (optional)
+        if: ${{ inputs.runtime_run_id == '' && inputs.runtime_zip_url != '' }}
+        env:
+          RUNTIME_ZIP_URL: ${{ inputs.runtime_zip_url }}
+        run: |
+          mkdir -p runtime-work
+          curl -fL "$RUNTIME_ZIP_URL" -o runtime-work/runtime.zip
+
+      - name: Stage runtime assets and host loader into Android project
+        if: ${{ inputs.runtime_run_id != '' || inputs.runtime_zip_url != '' }}
+        run: |
+          bash scripts/prepare-runtime.sh runtime-work/runtime.zip
+
+      - name: Run Kotlin & Protocol Unit Tests
+        working-directory: android
+        run: |
+          gradle :core:protocol:test :core:runtime:testDebugUnitTest --stacktrace
+
+      - name: Assemble AegisPS4 Debug APK
+        working-directory: android
+        run: |
+          gradle :app:assembleDebug --stacktrace
+
+      - name: Upload AegisPS4 Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AegisPS4-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 30

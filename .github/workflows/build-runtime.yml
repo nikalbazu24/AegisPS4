@@ -1,0 +1,87 @@
+name: Build ARM64 Runtime (shadps4-arm64 + FEXCore)
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_repo:
+        description: "Upstream ARM64 core repository (owner/repo)"
+        required: false
+        default: "zenithblue-oss/shadps4-arm64"
+      core_ref:
+        description: "Branch, tag, or commit SHA of the ARM64 core"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  build-runtime:
+    name: Build ARM64 Debian Runtime & shadps4-arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: debian:trixie
+
+    steps:
+      - name: Install base container tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git unzip zip nodejs npm python3 sudo bash
+
+      - name: Free up runner disk space
+        run: |
+          df -h
+
+      - name: Checkout ARM64 emulator core
+        env:
+          CORE_REPO: ${{ inputs.core_repo || 'zenithblue-oss/shadps4-arm64' }}
+          CORE_REF: ${{ inputs.core_ref || 'main' }}
+        run: |
+          git clone --depth=1 --branch "$CORE_REF" \
+            "https://github.com/${CORE_REPO}.git" /tmp/shadps4-arm64 || {
+            git clone "https://github.com/${CORE_REPO}.git" /tmp/shadps4-arm64
+            git -C /tmp/shadps4-arm64 checkout "$CORE_REF"
+          }
+          git -C /tmp/shadps4-arm64 submodule update --init --recursive --jobs 8
+
+      - name: Install Debian ARM64 cross-compile & runtime dependencies
+        working-directory: /tmp/shadps4-arm64
+        env:
+          BACHATA_INSIDE_DEBIAN_CONTAINER: "1"
+        run: |
+          bash runtime/scripts/install-debian-runtime-deps.sh
+
+      - name: Build shadps4-arm64 + FEXCore + Vortek client + glibc rootfs
+        working-directory: /tmp/shadps4-arm64
+        run: |
+          bash runtime/scripts/build-runtime-debian.sh
+
+      - name: Verify built runtime integrity
+        working-directory: /tmp/shadps4-arm64
+        run: |
+          node runtime/tests/verify-runtime.mjs runtime/locks/components.lock.json
+          node runtime/tests/verify-no-bundled-turnip.mjs runtime/build/rootfs
+
+      - name: Collect output runtime.zip & host glibc loader
+        working-directory: /tmp/shadps4-arm64
+        run: |
+          mkdir -p /tmp/aegis-dist
+          RUNTIME_ZIP=$(find runtime/out runtime/build -maxdepth 3 -name 'runtime*.zip' | head -n 1)
+          test -n "$RUNTIME_ZIP" || { echo "runtime.zip not found"; find runtime -maxdepth 3; exit 1; }
+          cp "$RUNTIME_ZIP" /tmp/aegis-dist/runtime.zip
+          unzip -p /tmp/aegis-dist/runtime.zip host/ld-linux-aarch64.so.1 > /tmp/aegis-dist/libaegis_host_loader.so
+          chmod 755 /tmp/aegis-dist/libaegis_host_loader.so
+          sha256sum /tmp/aegis-dist/runtime.zip /tmp/aegis-dist/libaegis_host_loader.so > /tmp/aegis-dist/SHA256SUMS.txt
+          cat /tmp/aegis-dist/SHA256SUMS.txt
+
+      - name: Upload ARM64 runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-runtime-arm64
+          path: |
+            /tmp/aegis-dist/runtime.zip
+            /tmp/aegis-dist/libaegis_host_loader.so
+            /tmp/aegis-dist/SHA256SUMS.txt
+          retention-days: 30
