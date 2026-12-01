@@ -3,6 +3,8 @@
 
 package com.aegisps4.app
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,9 +55,11 @@ import androidx.compose.ui.unit.sp
 import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
 import com.aegisps4.core.runtime.DeviceHardwareProfile
 import com.aegisps4.core.runtime.FirmwareValidationReport
+import com.aegisps4.core.runtime.GameRuntimeProfile
 import com.aegisps4.core.runtime.InstalledPs4Game
 import com.aegisps4.core.runtime.InstalledVulkanDriver
 import com.aegisps4.core.runtime.LiveMemorySnapshot
+import com.aegisps4.core.runtime.NativeHostStackStatus
 import com.aegisps4.core.runtime.PerformanceTier
 import com.aegisps4.core.runtime.RuntimeStatus
 
@@ -76,12 +86,15 @@ fun AegisDashboardScreen(
     selectedTier: PerformanceTier,
     onSelectTier: (PerformanceTier) -> Unit,
     runtimeStatus: RuntimeStatus?,
-    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
+    nativeStackStatus: NativeHostStackStatus,
     installedGames: List<InstalledPs4Game>,
+    gameProfiles: Map<String, GameRuntimeProfile>,
+    onSaveGameProfile: (GameRuntimeProfile) -> Unit,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
     onSelectDriver: (String?) -> Unit,
     onImportDriverZip: () -> Unit,
+    onImportSprxFiles: () -> Unit,
     firmwareReport: FirmwareValidationReport?,
     liveMemory: LiveMemorySnapshot?,
     secondaryDisplayInfo: SecondaryDisplayInfo?,
@@ -96,31 +109,47 @@ fun AegisDashboardScreen(
     onLaunchSandboxSession: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(AegisTab.LIBRARY) }
+    var editingGame by remember { mutableStateOf<InstalledPs4Game?>(null) }
 
     MaterialTheme(colorScheme = AegisColorScheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .width(210.dp)
+                        .width(220.dp)
                         .fillMaxHeight()
                         .background(Color(0xFF0E1422))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = "AEGIS PS4",
-                        color = Color(0xFF38BDF8),
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        text = "v0.1.1 · Phase 1",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                            contentDescription = "AegisPS4 Emblem",
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Column {
+                            Text(
+                                text = "AEGIS PS4",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Text(
+                                text = "v0.2.0 · Phase 2",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
 
                     AegisTab.entries.forEach { tab ->
@@ -189,7 +218,9 @@ fun AegisDashboardScreen(
                             selectedTier = selectedTier,
                             runtimeStatus = runtimeStatus,
                             installedGames = installedGames,
+                            gameProfiles = gameProfiles,
                             onLaunchGame = onLaunchGame,
+                            onEditGameProfile = { game -> editingGame = game },
                             onLaunchSandboxSession = onLaunchSandboxSession,
                             onGoToRuntime = { activeTab = AegisTab.RUNTIME },
                         )
@@ -210,6 +241,7 @@ fun AegisDashboardScreen(
                             selectedDriverId = selectedDriverId,
                             onSelectDriver = onSelectDriver,
                             onImportDriverZip = onImportDriverZip,
+                            onImportSprxFiles = onImportSprxFiles,
                             firmwareReport = firmwareReport,
                             statusBannerMessage = statusBannerMessage,
                             isExtracting = isExtracting,
@@ -224,6 +256,19 @@ fun AegisDashboardScreen(
                     }
                 }
             }
+
+            editingGame?.let { game ->
+                val current = gameProfiles[game.titleId] ?: GameRuntimeProfile(titleId = game.titleId)
+                PerGameProfileDialog(
+                    game = game,
+                    initialProfile = current,
+                    onDismiss = { editingGame = null },
+                    onSave = { updated ->
+                        onSaveGameProfile(updated)
+                        editingGame = null
+                    },
+                )
+            }
         }
     }
 }
@@ -234,7 +279,9 @@ private fun LibraryTabContent(
     selectedTier: PerformanceTier,
     runtimeStatus: RuntimeStatus?,
     installedGames: List<InstalledPs4Game>,
+    gameProfiles: Map<String, GameRuntimeProfile>,
     onLaunchGame: (InstalledPs4Game) -> Unit,
+    onEditGameProfile: (InstalledPs4Game) -> Unit,
     onLaunchSandboxSession: () -> Unit,
     onGoToRuntime: () -> Unit,
 ) {
@@ -267,7 +314,7 @@ private fun LibraryTabContent(
             } ?: "Detectando hardware..."
             Text(text = deviceBanner, color = Color(0xFF38BDF8), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
             Text(
-                text = "Perfil activo: ${selectedTier.label} (${selectedTier.defaultResolutionHeight}p) · Driver: ${hardwareProfile?.recommendedDriver?.displayName ?: "Mesa Turnip"}",
+                text = "Perfil global: ${selectedTier.label} (${selectedTier.defaultResolutionHeight}p) · Driver: ${hardwareProfile?.recommendedDriver?.displayName ?: "Mesa Turnip"}",
                 color = Color(0xFFCBD5E1),
                 fontSize = 14.sp,
             )
@@ -284,26 +331,33 @@ private fun LibraryTabContent(
                     text = if (runtimeStatus?.isReadyToLaunch == true) {
                         "Runtime ARM64 listo — agrega tus volcados legales de PS4"
                     } else {
-                        "Aún no hay juegos en la carpeta privada de AegisPS4"
+                        "Aún no hay juegos detectados en AegisPS4/games"
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = Color.White,
                 )
                 Text(
-                    text = "Coloca carpetas descomprimidas con eboot.bin y sce_sys/param.sfo en aegis_storage/games/. Mientras tanto, pulsa 'Probar Sesión Sandbox' para validar los controles físicos de tu AYN Thor Pro y el Touchpad DS4 en la pantalla inferior.",
+                    text = "Coloca carpetas descomprimidas con eboot.bin y sce_sys/param.sfo en /storage/emulated/0/AegisPS4/games/ o en aegis_storage/games/. Cada título recibirá automáticamente su preset optimizado para AYN Thor Pro 12 GB.",
                     color = Color(0xFF94A3B8),
                     fontSize = 13.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onGoToRuntime) {
-                        Text("Revisar Runtime & Drivers")
+                        Text("Revisar Runtime, Drivers & .sprx")
                     }
                 }
             }
         }
     } else {
         installedGames.forEach { game ->
+            val profile = gameProfiles[game.titleId]
+            val coverBitmap = remember(game.iconFile?.absolutePath) {
+                game.iconFile?.let { file ->
+                    runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                }
+            }
+
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth(),
@@ -311,18 +365,43 @@ private fun LibraryTabContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    if (coverBitmap != null) {
+                        Image(
+                            bitmap = coverBitmap,
+                            contentDescription = game.title,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("PS4", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(text = game.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
-                            text = "${game.titleId} · v${game.appVersion}",
+                            text = "${game.titleId} · v${game.appVersion} · ${profile?.resolutionHeight ?: selectedTier.defaultResolutionHeight}p · ${profile?.targetFps ?: 30} FPS · ${profile?.vortekMaxMemoryMb ?: 4096} MB",
                             color = Color(0xFF38BDF8),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                         )
+                    }
+
+                    OutlinedButton(onClick = { onEditGameProfile(game) }) {
+                        Text("Ajustes")
                     }
                     Button(
                         onClick = { onLaunchGame(game) },
@@ -334,6 +413,99 @@ private fun LibraryTabContent(
             }
         }
     }
+}
+
+@Composable
+private fun PerGameProfileDialog(
+    game: InstalledPs4Game,
+    initialProfile: GameRuntimeProfile,
+    onDismiss: () -> Unit,
+    onSave: (GameRuntimeProfile) -> Unit,
+) {
+    var resolution by remember { mutableIntStateOf(initialProfile.resolutionHeight) }
+    var targetFps by remember { mutableIntStateOf(initialProfile.targetFps) }
+    var vortekMem by remember { mutableIntStateOf(initialProfile.vortekMaxMemoryMb) }
+    var noMotionBlur by remember { mutableStateOf(initialProfile.disableMotionBlur) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Perfil · ${game.title} (${game.titleId})", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Resolución: ${resolution}p", fontFamily = FontFamily.Monospace, color = Color(0xFF38BDF8))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(360, 480, 540, 720).forEach { res ->
+                        OutlinedButton(
+                            onClick = { resolution = res },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (resolution == res) Color(0xFF1E3A5F) else Color.Transparent,
+                            ),
+                        ) {
+                            Text("${res}p", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                Text("Objetivo FPS: $targetFps", fontFamily = FontFamily.Monospace, color = Color(0xFF38BDF8))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30, 60).forEach { fps ->
+                        OutlinedButton(
+                            onClick = { targetFps = fps },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (targetFps == fps) Color(0xFF1E3A5F) else Color.Transparent,
+                            ),
+                        ) {
+                            Text("$fps FPS", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                Text("Presupuesto Vulkan Vortek: $vortekMem MB", fontFamily = FontFamily.Monospace, color = Color(0xFF38BDF8))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(2560, 4096, 5120, 6144).forEach { mb ->
+                        OutlinedButton(
+                            onClick = { vortekMem = mb },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (vortekMem == mb) Color(0xFF1E3A5F) else Color.Transparent,
+                            ),
+                        ) {
+                            Text("${mb / 1024}G", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Desactivar Motion Blur", fontSize = 13.sp)
+                    Switch(checked = noMotionBlur, onCheckedChange = { noMotionBlur = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        initialProfile.copy(
+                            resolutionHeight = resolution,
+                            targetFps = targetFps,
+                            vortekMaxMemoryMb = vortekMem,
+                            disableMotionBlur = noMotionBlur,
+                        ),
+                    )
+                },
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        },
+    )
 }
 
 @Composable
@@ -416,11 +588,12 @@ private fun DualScreenTabContent(
 private fun RuntimeTabContent(
     hardwareProfile: DeviceHardwareProfile?,
     runtimeStatus: RuntimeStatus?,
-    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
+    nativeStackStatus: NativeHostStackStatus,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
     onSelectDriver: (String?) -> Unit,
     onImportDriverZip: () -> Unit,
+    onImportSprxFiles: () -> Unit,
     firmwareReport: FirmwareValidationReport?,
     statusBannerMessage: String?,
     isExtracting: Boolean,
@@ -464,7 +637,6 @@ private fun RuntimeTabContent(
         }
     }
 
-    // Mesa Turnip / Custom Vulkan Driver Manager
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
@@ -524,23 +696,32 @@ private fun RuntimeTabContent(
         }
     }
 
-    // Legal user-dumped PS4 .sprx firmware module checklist
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val found = firmwareReport?.totalSprxFound ?: 0
-            Text(
-                text = "Módulos de Firmware PS4 (.sprx) — $found encontrados",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val found = firmwareReport?.totalSprxFound ?: 0
+                Text(
+                    text = "Módulos de Firmware PS4 (.sprx) — $found",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = onImportSprxFiles) {
+                    Text("Importar .sprx")
+                }
+            }
             Text(
                 text = if (firmwareReport?.hasCoreMinimum == true) {
                     "Todos los módulos base recomendados están presentes."
                 } else {
-                    "Faltan módulos base (${firmwareReport?.missingCoreModules?.size ?: 0}): colócalos desde el dump legal de tu PS4 en aegis_storage/firmware/."
+                    "Faltan ${firmwareReport?.missingCoreModules?.size ?: 0} módulos base (${firmwareReport?.missingCoreModules?.take(3)?.joinToString(", ") ?: ""}). Selecciona los .sprx de tu volcado legal con 'Importar .sprx'."
                 },
                 color = if (firmwareReport?.hasCoreMinimum == true) Color(0xFF34D399) else Color(0xFF94A3B8),
                 fontSize = 13.sp,

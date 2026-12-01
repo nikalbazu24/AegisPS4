@@ -38,6 +38,7 @@ class RuntimeStorage(private val context: Context) {
     val firmwareDir: File = File(storageRoot, "firmware")
     val driversDir: File = File(storageRoot, "drivers")
     val patchDir: File = File(storageRoot, "patches")
+    val profilesDir: File = File(storageRoot, "profiles")
     val logsDir: File = File(storageRoot, "logs")
 
     val controlSocketFile: File = File(runDir, "control.sock")
@@ -62,6 +63,7 @@ class RuntimeStorage(private val context: Context) {
             firmwareDir,
             driversDir,
             patchDir,
+            profilesDir,
             logsDir,
         ).forEach { dir ->
             if (!dir.exists()) {

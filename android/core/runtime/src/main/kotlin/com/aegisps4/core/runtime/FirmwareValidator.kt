@@ -3,6 +3,10 @@
 
 package com.aegisps4.core.runtime
 
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+
 data class FirmwareValidationReport(
     val totalSprxFound: Int,
     val presentCoreModules: List<String>,
@@ -13,8 +17,8 @@ data class FirmwareValidationReport(
 }
 
 /**
- * Validates user-supplied PS4 firmware `.sprx` modules dumped legally from the user's console.
- * AegisPS4 never bundles or distributes any Sony firmware files.
+ * Validates and imports user-supplied PS4 firmware `.sprx` modules dumped legally
+ * from the user's console. AegisPS4 never bundles or distributes any Sony firmware files.
  */
 class FirmwareValidator(private val storage: RuntimeStorage) {
 
@@ -28,6 +32,19 @@ class FirmwareValidator(private val storage: RuntimeStorage) {
             "libSceSysmodule.sprx",
             "libSceNgs2.sprx",
         )
+    }
+
+    fun importSprxModule(fileName: String, input: InputStream): Result<File> = runCatching {
+        storage.ensureDirectories()
+        val safeName = File(fileName).name
+        require(safeName.endsWith(".sprx", ignoreCase = true)) {
+            "Solo se permiten módulos .sprx (recibido: $safeName)"
+        }
+        val dest = File(storage.firmwareDir, safeName)
+        FileOutputStream(dest).use { out ->
+            input.copyTo(out, bufferSize = 32 * 1024)
+        }
+        dest
     }
 
     fun inspect(): FirmwareValidationReport {

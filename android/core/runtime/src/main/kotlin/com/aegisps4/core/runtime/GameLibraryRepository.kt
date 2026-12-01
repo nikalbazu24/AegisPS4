@@ -16,34 +16,72 @@ data class InstalledPs4Game(
 )
 
 /**
- * Scans legally dumped PS4 title folders (`eboot.bin` + `sce_sys/param.sfo`) inside app storage.
+ * Scans legally dumped PS4 title folders (`eboot.bin` + `sce_sys/param.sfo`) inside
+ * app storage and user-configured external directories (e.g. AYN Thor Pro microSD / shared storage).
  */
 class GameLibraryRepository(private val storage: RuntimeStorage) {
 
-    fun scanGames(): List<InstalledPs4Game> {
+    private val extraRootsFile: File = File(storage.storageRoot, "game_roots.txt")
+
+    fun getSearchRoots(): List<File> {
         storage.ensureDirectories()
-        val children = storage.gamesDir.listFiles()?.filter { it.isDirectory } ?: return emptyList()
+        val roots = linkedSetOf(
+            storage.gamesDir,
+            File("/storage/emulated/0/AegisPS4/games"),
+        )
+        if (extraRootsFile.isFile) {
+            extraRootsFile.readLines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { roots.add(File(it)) }
+        }
+        return roots.toList()
+    }
 
-        return children.mapNotNull { dir ->
-            val eboot = File(dir, "eboot.bin")
-            if (!eboot.isFile) return@mapNotNull null
+    fun addSearchRoot(path: String) {
+        storage.ensureDirectories()
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return
+        val existing = if (extraRootsFile.isFile) extraRootsFile.readLines().toMutableSet() else mutableSetOf()
+        if (existing.add(trimmed)) {
+            extraRootsFile.writeText(existing.joinToString("\n") + "\n")
+        }
+    }
 
-            val sfo = File(dir, "sce_sys/param.sfo")
-            val parsed = if (sfo.isFile) {
-                ParamSfoParser.parse(sfo.readBytes()).getOrNull()
-            } else {
-                null
+    fun scanGames(): List<InstalledPs4Game> {
+        val seenEboots = mutableSetOf<String>()
+        val results = mutableListOf<InstalledPs4Game>()
+
+        for (root in getSearchRoots()) {
+            if (!root.isDirectory || !root.canRead()) continue
+            val children = root.listFiles()?.filter { it.isDirectory } ?: continue
+
+            for (dir in children) {
+                val eboot = File(dir, "eboot.bin")
+                if (!eboot.isFile) continue
+                val canonical = runCatching { eboot.canonicalPath }.getOrDefault(eboot.absolutePath)
+                if (!seenEboots.add(canonical)) continue
+
+                val sfo = File(dir, "sce_sys/param.sfo")
+                val parsed = if (sfo.isFile) {
+                    ParamSfoParser.parse(sfo.readBytes()).getOrNull()
+                } else {
+                    null
+                }
+
+                val icon = File(dir, "sce_sys/icon0.png").takeIf { it.isFile }
+                results.add(
+                    InstalledPs4Game(
+                        titleId = parsed?.titleId ?: dir.name.uppercase(),
+                        title = parsed?.title ?: dir.name,
+                        appVersion = parsed?.appVersion ?: "01.00",
+                        gameDir = dir,
+                        ebootFile = eboot,
+                        iconFile = icon,
+                    ),
+                )
             }
-
-            val icon = File(dir, "sce_sys/icon0.png").takeIf { it.isFile }
-            InstalledPs4Game(
-                titleId = parsed?.titleId ?: dir.name.uppercase(),
-                title = parsed?.title ?: dir.name,
-                appVersion = parsed?.appVersion ?: "01.00",
-                gameDir = dir,
-                ebootFile = eboot,
-                iconFile = icon,
-            )
-        }.sortedBy { it.title.lowercase() }
+        }
+        return results.sortedBy { it.title.lowercase() }
     }
 }

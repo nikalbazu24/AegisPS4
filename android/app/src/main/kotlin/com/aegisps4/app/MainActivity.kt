@@ -21,16 +21,18 @@ import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
 import com.aegisps4.core.dualscreen.SecondaryDisplayManager
 import com.aegisps4.core.dualscreen.ThorCompanionPresentation
 import com.aegisps4.core.protocol.ControllerSnapshot
-import com.aegisps4.core.runtime.AegisUnixServerSocket
 import com.aegisps4.core.runtime.DeviceHardwareProfile
 import com.aegisps4.core.runtime.DriverManager
 import com.aegisps4.core.runtime.FirmwareValidationReport
 import com.aegisps4.core.runtime.FirmwareValidator
 import com.aegisps4.core.runtime.GameLibraryRepository
+import com.aegisps4.core.runtime.GameProfileStore
+import com.aegisps4.core.runtime.GameRuntimeProfile
 import com.aegisps4.core.runtime.HardwareProfiler
 import com.aegisps4.core.runtime.InstalledPs4Game
 import com.aegisps4.core.runtime.InstalledVulkanDriver
 import com.aegisps4.core.runtime.LiveMemorySnapshot
+import com.aegisps4.core.runtime.NativeHostStack
 import com.aegisps4.core.runtime.PerformanceTier
 import com.aegisps4.core.runtime.RuntimeStatus
 import com.aegisps4.core.runtime.RuntimeStorage
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var runtimeStorage: RuntimeStorage
     private lateinit var gameLibrary: GameLibraryRepository
+    private lateinit var gameProfileStore: GameProfileStore
     private lateinit var driverManager: DriverManager
     private lateinit var firmwareValidator: FirmwareValidator
     private lateinit var secondaryDisplayManager: SecondaryDisplayManager
@@ -54,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var runtimeStatus by mutableStateOf<RuntimeStatus?>(null)
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var installedGames by mutableStateOf<List<InstalledPs4Game>>(emptyList())
+    private var gameProfiles by mutableStateOf<Map<String, GameRuntimeProfile>>(emptyMap())
     private var installedDrivers by mutableStateOf<List<InstalledVulkanDriver>>(emptyList())
     private var selectedDriverId by mutableStateOf<String?>(null)
     private var firmwareReport by mutableStateOf<FirmwareValidationReport?>(null)
@@ -72,11 +76,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickSprxFilesLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            importSprxModules(uris)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         runtimeStorage = RuntimeStorage(this)
         gameLibrary = GameLibraryRepository(runtimeStorage)
+        gameProfileStore = GameProfileStore(runtimeStorage.profilesDir)
         driverManager = DriverManager(runtimeStorage)
         firmwareValidator = FirmwareValidator(runtimeStorage)
         secondaryDisplayManager = SecondaryDisplayManager(this)
@@ -93,16 +106,26 @@ class MainActivity : ComponentActivity() {
                 selectedTier = selectedTier,
                 onSelectTier = { tier ->
                     selectedTier = tier
+                    reloadGameProfiles()
                     pushCompanionTelemetry()
                 },
                 runtimeStatus = runtimeStatus,
-                nativeStackStatus = com.aegisps4.core.runtime.NativeHostStack.inspect(),
+                nativeStackStatus = NativeHostStack.inspect(),
                 installedGames = installedGames,
+                gameProfiles = gameProfiles,
+                onSaveGameProfile = { updated ->
+                    gameProfileStore.save(updated)
+                    reloadGameProfiles()
+                    statusBannerMessage = "Perfil guardado para ${updated.titleId} (${updated.resolutionHeight}p · ${updated.vortekMaxMemoryMb} MB)"
+                },
                 installedDrivers = installedDrivers,
                 selectedDriverId = selectedDriverId,
                 onSelectDriver = { id -> selectedDriverId = id },
                 onImportDriverZip = {
                     pickDriverZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                },
+                onImportSprxFiles = {
+                    pickSprxFilesLauncher.launch(arrayOf("*/*"))
                 },
                 firmwareReport = firmwareReport,
                 liveMemory = liveMemory,
@@ -146,6 +169,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshAllState() {
         runtimeStatus = runtimeStorage.inspectStatus()
         installedGames = gameLibrary.scanGames()
+        reloadGameProfiles()
         installedDrivers = driverManager.listDrivers()
         if (selectedDriverId == null) {
             selectedDriverId = installedDrivers.firstOrNull()?.id
@@ -155,13 +179,28 @@ class MainActivity : ComponentActivity() {
         secondaryDisplayInfo = secondaryDisplayManager.inspectSecondaryDisplay()
     }
 
+    private fun reloadGameProfiles() {
+        gameProfiles = installedGames.associate { game ->
+            game.titleId to gameProfileStore.loadOrDefault(game.titleId, selectedTier)
+        }
+    }
+
     private fun launchSession(game: InstalledPs4Game?) {
-        val activeDriver = installedDrivers.firstOrNull { it.id == selectedDriverId }
+        val perGame = game?.let { gameProfiles[it.titleId] ?: gameProfileStore.loadOrDefault(it.titleId, selectedTier) }
+        val effectiveDriverId = perGame?.driverIdOverride ?: selectedDriverId
+        val activeDriver = installedDrivers.firstOrNull { it.id == effectiveDriverId }
+
         val intent = Intent(this, GameSessionActivity::class.java).apply {
             putExtra(GameSessionActivity.EXTRA_GAME_TITLE, game?.title ?: "AegisPS4 Sandbox (AYN Thor)")
             putExtra(GameSessionActivity.EXTRA_TITLE_ID, game?.titleId ?: "SANDBOX")
-            putExtra(GameSessionActivity.EXTRA_RESOLUTION_HEIGHT, selectedTier.defaultResolutionHeight)
+            putExtra(
+                GameSessionActivity.EXTRA_RESOLUTION_HEIGHT,
+                perGame?.resolutionHeight ?: selectedTier.defaultResolutionHeight,
+            )
             putExtra(GameSessionActivity.EXTRA_PRESET_LABEL, selectedTier.label)
+            perGame?.let {
+                putExtra(GameSessionActivity.EXTRA_VORTEK_MEMORY_MB, it.vortekMaxMemoryMb)
+            }
             game?.let { putExtra(GameSessionActivity.EXTRA_EBOOT_PATH, it.ebootFile.absolutePath) }
             activeDriver?.let { putExtra(GameSessionActivity.EXTRA_DRIVER_PATH, it.libraryFile.absolutePath) }
         }
@@ -188,6 +227,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun importSprxModules(uris: List<Uri>) {
+        statusBannerMessage = "Importando ${uris.size} módulo(s) .sprx..."
+        lifecycleScope.launch {
+            var imported = 0
+            var failed = 0
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    val fileName = resolveFileName(uri)
+                    val res = contentResolver.openInputStream(uri)?.use { stream ->
+                        firmwareValidator.importSprxModule(fileName, stream)
+                    }
+                    if (res?.isSuccess == true) imported++ else failed++
+                }
+            }
+            refreshAllState()
+            statusBannerMessage = "Firmware actualizado: $imported módulo(s) .sprx importados" +
+                if (failed > 0) " ($failed omitidos)" else "."
+        }
+    }
+
     private fun resolveFileName(uri: Uri): String {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -195,7 +254,7 @@ class MainActivity : ComponentActivity() {
                 if (idx >= 0) return cursor.getString(idx)
             }
         }
-        return "turnip_driver"
+        return "file"
     }
 
     private fun startTelemetryLoop() {
@@ -249,7 +308,7 @@ class MainActivity : ComponentActivity() {
                 fps = 0,
                 memory = liveMemory,
                 activePresetLabel = selectedTier.label,
-                sessionState = if (runtimeStatus?.isReadyToLaunch == true) "READY" else "PHASE-1",
+                sessionState = if (runtimeStatus?.isReadyToLaunch == true) "READY" else "PHASE-2",
             ),
         )
     }
@@ -257,7 +316,7 @@ class MainActivity : ComponentActivity() {
     private fun extractBundledRuntime() {
         if (isExtracting) return
         isExtracting = true
-        statusBannerMessage = "Extrayendo runtime ARM64 (rootfs glibc + shadps4-arm64)..."
+        statusBannerMessage = "Extrayendo runtime ARM64 (rootfs glibc + shadps4-arm64-fex)..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runtimeStorage.extractBundledRuntime { count ->

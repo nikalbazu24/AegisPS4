@@ -79,9 +79,11 @@ class GameSessionActivity : ComponentActivity() {
         const val EXTRA_RESOLUTION_HEIGHT = "extra_resolution_height"
         const val EXTRA_PRESET_LABEL = "extra_preset_label"
         const val EXTRA_DRIVER_PATH = "extra_driver_path"
+        const val EXTRA_VORTEK_MEMORY_MB = "extra_vortek_memory_mb"
     }
 
     private lateinit var storage: RuntimeStorage
+    private lateinit var logExporter: com.aegisps4.core.runtime.SessionLogExporter
     private lateinit var secondaryDisplayManager: SecondaryDisplayManager
     private lateinit var sessionCoordinator: SessionCoordinator
     private val inputMapper = GamepadInputMapper()
@@ -98,6 +100,7 @@ class GameSessionActivity : ComponentActivity() {
     private var presetLabel by mutableStateOf("Thor Pro 12 GB")
     private var activeTier: com.aegisps4.core.runtime.PerformanceTier =
         com.aegisps4.core.runtime.PerformanceTier.THOR_PRO_12GB
+    private var activeDriverPath: String? = null
     private var sessionState by mutableStateOf(SessionStateSnapshot())
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var lastInputLine by mutableStateOf("Mueve los sticks de tu AYN Thor o toca la pantalla inferior...")
@@ -109,6 +112,7 @@ class GameSessionActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         storage = RuntimeStorage(this)
+        logExporter = com.aegisps4.core.runtime.SessionLogExporter(storage)
         secondaryDisplayManager = SecondaryDisplayManager(this)
 
         gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "AegisPS4 Sandbox Session"
@@ -120,6 +124,7 @@ class GameSessionActivity : ComponentActivity() {
         val resolutionHeight = intent.getIntExtra(EXTRA_RESOLUTION_HEIGHT, 540)
         val ebootPath = intent.getStringExtra(EXTRA_EBOOT_PATH)
         val driverPath = intent.getStringExtra(EXTRA_DRIVER_PATH)
+        activeDriverPath = driverPath
 
         sessionCoordinator = SessionCoordinator(
             onStateChanged = { next ->
@@ -156,9 +161,26 @@ class GameSessionActivity : ComponentActivity() {
                 logs = sessionLogs,
                 glRenderer = glRenderer,
                 onGlSurfaceReady = { view -> glSurfaceView = view },
+                onExportLogs = { exportSessionDiagnostics() },
                 onToggleOverlay = { showOverlay = !showOverlay },
                 onExitSession = { finish() },
             )
+        }
+    }
+
+    private fun exportSessionDiagnostics() {
+        val hw = HardwareProfiler.inspect(this)
+        logExporter.export(
+            titleId = titleId,
+            gameTitle = gameTitle,
+            profile = hw,
+            runtimeProfile = null,
+            driverPath = activeDriverPath,
+            logs = sessionLogs.toList(),
+        ).onSuccess { file ->
+            appendLog("Log guardado en: ${file.absolutePath}")
+        }.onFailure { err ->
+            appendLog("Error guardando log: ${err.message}")
         }
     }
 
@@ -361,6 +383,7 @@ private fun GameSessionScreen(
     logs: List<String>,
     glRenderer: com.aegisps4.core.runtime.AegisX11GlRenderer,
     onGlSurfaceReady: (android.opengl.GLSurfaceView) -> Unit,
+    onExportLogs: () -> Unit,
     onToggleOverlay: () -> Unit,
     onExitSession: () -> Unit,
 ) {
@@ -404,6 +427,12 @@ private fun GameSessionScreen(
                             fontSize = 12.sp,
                             modifier = Modifier.align(Alignment.CenterVertically),
                         )
+                    }
+                    Button(
+                        onClick = onExportLogs,
+                        colors = ButtonDefaults.buttonColors(containerColor = ComposeColor(0xFF0F766E)),
+                    ) {
+                        Text("Log", fontSize = 12.sp)
                     }
                     Button(
                         onClick = onToggleOverlay,
