@@ -43,6 +43,8 @@ class AegisHostServices(
 ) : Closeable {
 
     private var xServer: XServer? = null
+    val activeXServer: XServer?
+        get() = xServer
     private var sysVSharedMemory: SysVSharedMemory? = null
     private var x11Connector: XConnectorEpoll? = null
     private var shmConnector: XConnectorEpoll? = null

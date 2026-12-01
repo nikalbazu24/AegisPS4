@@ -90,6 +90,8 @@ class GameSessionActivity : ComponentActivity() {
     private var hostServices: com.aegisps4.core.runtime.AegisHostServices? = null
     private var unixSocketServer: AegisUnixServerSocket? = null
     private var emulatorProcess: Process? = null
+    private val glRenderer = com.aegisps4.core.runtime.AegisX11GlRenderer()
+    private var glSurfaceView: android.opengl.GLSurfaceView? = null
 
     private var gameTitle by mutableStateOf("AegisPS4 Test Session")
     private var titleId by mutableStateOf("SANDBOX")
@@ -137,7 +139,7 @@ class GameSessionActivity : ComponentActivity() {
                 customDriver = driverPath?.let { File(it) },
             )
         } else {
-            appendLog("Modo Sandbox activo: probando SurfaceView + Gamepad físico AYN Thor + Touchpad DS4 Dual-Screen.")
+            appendLog("Modo Sandbox activo: probando GLSurfaceView + Gamepad físico AYN Thor + Touchpad DS4 Dual-Screen.")
         }
 
         startTelemetryLoop()
@@ -152,10 +154,22 @@ class GameSessionActivity : ComponentActivity() {
                 lastInputLine = lastInputLine,
                 showOverlay = showOverlay,
                 logs = sessionLogs,
+                glRenderer = glRenderer,
+                onGlSurfaceReady = { view -> glSurfaceView = view },
                 onToggleOverlay = { showOverlay = !showOverlay },
                 onExitSession = { finish() },
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glSurfaceView?.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        glSurfaceView?.onPause()
     }
 
     override fun onStart() {
@@ -173,6 +187,7 @@ class GameSessionActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        glRenderer.attachXServer(null)
         runCatching { emulatorProcess?.destroy() }
         runCatching { unixSocketServer?.close() }
         runCatching { hostServices?.close() }
@@ -227,12 +242,18 @@ class GameSessionActivity : ComponentActivity() {
             height = resolutionHeight,
             tier = activeTier,
             customVulkanDriver = customDriver,
+            onWindowContentUpdated = { windowId ->
+                glRenderer.setActiveWindow(windowId)
+                glSurfaceView?.requestRender()
+            },
         )
         hostServices = services
         services.start().onFailure { err ->
             appendLog("Host X11/ALSA/Vortek no disponible aún: ${err.message}")
             return
         }
+        glRenderer.attachXServer(services.activeXServer)
+        glSurfaceView?.requestRender()
         appendLog("Servicios nativos activos: X11 (:0), SysVSHM, ALSA y Vortek Vulkan (${width16x9}x${resolutionHeight}).")
 
         val ipcServer = AegisUnixServerSocket(storage.controlSocketFile, sessionCoordinator)
@@ -338,25 +359,22 @@ private fun GameSessionScreen(
     lastInputLine: String,
     showOverlay: Boolean,
     logs: List<String>,
+    glRenderer: com.aegisps4.core.runtime.AegisX11GlRenderer,
+    onGlSurfaceReady: (android.opengl.GLSurfaceView) -> Unit,
     onToggleOverlay: () -> Unit,
     onExitSession: () -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = ComposeColor.Black) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Primary Game SurfaceView (target for Phase 1b X11/Vortek Vulkan swapchain)
+            // Zero-copy OpenGL ES 2.0 presenter bound to Vortek GPUImage (EGLImageKHR)
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    SurfaceView(context).apply {
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                drawStandbyFrame(holder, gameTitle, titleId)
-                            }
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                drawStandbyFrame(holder, gameTitle, titleId)
-                            }
-                            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
-                        })
+                    android.opengl.GLSurfaceView(context).apply {
+                        setEGLContextClientVersion(2)
+                        setRenderer(glRenderer)
+                        renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                        onGlSurfaceReady(this)
                     }
                 },
             )
