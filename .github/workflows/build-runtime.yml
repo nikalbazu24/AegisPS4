@@ -28,7 +28,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git unzip zip nodejs npm python3 sudo bash
+            ca-certificates curl git unzip zip nodejs npm python3 sudo bash \
+            libvulkan-dev file
 
       - name: Free up runner disk space
         run: |
