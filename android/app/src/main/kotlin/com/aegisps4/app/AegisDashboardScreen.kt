@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
 import com.aegisps4.core.runtime.DeviceHardwareProfile
+import com.aegisps4.core.runtime.FirmwareValidationReport
+import com.aegisps4.core.runtime.InstalledPs4Game
+import com.aegisps4.core.runtime.InstalledVulkanDriver
 import com.aegisps4.core.runtime.LiveMemorySnapshot
 import com.aegisps4.core.runtime.PerformanceTier
 import com.aegisps4.core.runtime.RuntimeStatus
@@ -53,7 +56,7 @@ import com.aegisps4.core.runtime.RuntimeStatus
 private enum class AegisTab(val title: String) {
     LIBRARY("Biblioteca"),
     DUAL_SCREEN("AYN Thor Dual"),
-    RUNTIME("Runtime & Core"),
+    RUNTIME("Runtime & Drivers"),
     PRESETS("Perfiles RAM"),
 }
 
@@ -73,22 +76,30 @@ fun AegisDashboardScreen(
     selectedTier: PerformanceTier,
     onSelectTier: (PerformanceTier) -> Unit,
     runtimeStatus: RuntimeStatus?,
+    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
+    installedGames: List<InstalledPs4Game>,
+    installedDrivers: List<InstalledVulkanDriver>,
+    selectedDriverId: String?,
+    onSelectDriver: (String?) -> Unit,
+    onImportDriverZip: () -> Unit,
+    firmwareReport: FirmwareValidationReport?,
     liveMemory: LiveMemorySnapshot?,
     secondaryDisplayInfo: SecondaryDisplayInfo?,
     dualScreenEnabled: Boolean,
     onToggleDualScreen: (Boolean) -> Unit,
     lastTouchpadWireLine: String,
-    extractionMessage: String?,
+    statusBannerMessage: String?,
     isExtracting: Boolean,
     onExtractRuntime: () -> Unit,
     onRefreshStatus: () -> Unit,
+    onLaunchGame: (InstalledPs4Game) -> Unit,
+    onLaunchSandboxSession: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(AegisTab.LIBRARY) }
 
     MaterialTheme(colorScheme = AegisColorScheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Row(modifier = Modifier.fillMaxSize()) {
-                // Handheld-friendly left navigation rail
                 Column(
                     modifier = Modifier
                         .width(210.dp)
@@ -105,7 +116,7 @@ fun AegisDashboardScreen(
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        text = "v0.1.0 · Phase 0",
+                        text = "v0.1.1 · Phase 1",
                         color = Color(0xFF94A3B8),
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
@@ -164,7 +175,6 @@ fun AegisDashboardScreen(
                     }
                 }
 
-                // Right content area
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -178,6 +188,9 @@ fun AegisDashboardScreen(
                             hardwareProfile = hardwareProfile,
                             selectedTier = selectedTier,
                             runtimeStatus = runtimeStatus,
+                            installedGames = installedGames,
+                            onLaunchGame = onLaunchGame,
+                            onLaunchSandboxSession = onLaunchSandboxSession,
                             onGoToRuntime = { activeTab = AegisTab.RUNTIME },
                         )
 
@@ -186,12 +199,19 @@ fun AegisDashboardScreen(
                             dualScreenEnabled = dualScreenEnabled,
                             onToggleDualScreen = onToggleDualScreen,
                             lastTouchpadWireLine = lastTouchpadWireLine,
+                            onLaunchSandboxSession = onLaunchSandboxSession,
                         )
 
                         AegisTab.RUNTIME -> RuntimeTabContent(
                             hardwareProfile = hardwareProfile,
                             runtimeStatus = runtimeStatus,
-                            extractionMessage = extractionMessage,
+                            nativeStackStatus = nativeStackStatus,
+                            installedDrivers = installedDrivers,
+                            selectedDriverId = selectedDriverId,
+                            onSelectDriver = onSelectDriver,
+                            onImportDriverZip = onImportDriverZip,
+                            firmwareReport = firmwareReport,
+                            statusBannerMessage = statusBannerMessage,
                             isExtracting = isExtracting,
                             onExtractRuntime = onExtractRuntime,
                             onRefreshStatus = onRefreshStatus,
@@ -213,14 +233,29 @@ private fun LibraryTabContent(
     hardwareProfile: DeviceHardwareProfile?,
     selectedTier: PerformanceTier,
     runtimeStatus: RuntimeStatus?,
+    installedGames: List<InstalledPs4Game>,
+    onLaunchGame: (InstalledPs4Game) -> Unit,
+    onLaunchSandboxSession: () -> Unit,
     onGoToRuntime: () -> Unit,
 ) {
-    Text(
-        text = "Biblioteca PS4",
-        fontSize = 24.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color.White,
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Biblioteca PS4 (${installedGames.size})",
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
+        Button(
+            onClick = onLaunchSandboxSession,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+        ) {
+            Text("Probar Sesión Sandbox")
+        }
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -239,31 +274,63 @@ private fun LibraryTabContent(
         }
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = if (runtimeStatus?.isReadyToLaunch == true) {
-                    "Runtime ARM64 listo — agrega tus volcados legales de PS4"
-                } else {
-                    "Fase 0 activa: falta empaquetar el runtime ARM64 desde GitHub Actions"
-                },
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = Color.White,
-            )
-            Text(
-                text = "AegisPS4 no incluye juegos ni módulos de firmware (.sprx). Coloca tus volcados legales y módulos de sistema en el almacenamiento privado de la app y ejecuta el workflow 'Build ARM64 Runtime' en GitHub Actions para activar el core shadps4-arm64 + FEXCore.",
-                color = Color(0xFF94A3B8),
-                fontSize = 13.sp,
-            )
-            Button(
-                onClick = onGoToRuntime,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+    if (installedGames.isEmpty()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (runtimeStatus?.isReadyToLaunch == true) {
+                        "Runtime ARM64 listo — agrega tus volcados legales de PS4"
+                    } else {
+                        "Aún no hay juegos en la carpeta privada de AegisPS4"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color.White,
+                )
+                Text(
+                    text = "Coloca carpetas descomprimidas con eboot.bin y sce_sys/param.sfo en aegis_storage/games/. Mientras tanto, pulsa 'Probar Sesión Sandbox' para validar los controles físicos de tu AYN Thor Pro y el Touchpad DS4 en la pantalla inferior.",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 13.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onGoToRuntime) {
+                        Text("Revisar Runtime & Drivers")
+                    }
+                }
+            }
+        }
+    } else {
+        installedGames.forEach { game ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Revisar estado del Runtime & Core")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(text = game.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            text = "${game.titleId} · v${game.appVersion}",
+                            color = Color(0xFF38BDF8),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Button(
+                        onClick = { onLaunchGame(game) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    ) {
+                        Text("Jugar")
+                    }
+                }
             }
         }
     }
@@ -275,6 +342,7 @@ private fun DualScreenTabContent(
     dualScreenEnabled: Boolean,
     onToggleDualScreen: (Boolean) -> Unit,
     lastTouchpadWireLine: String,
+    onLaunchSandboxSession: () -> Unit,
 ) {
     Text(
         text = "AYN Thor · Dual-Screen Companion",
@@ -307,7 +375,7 @@ private fun DualScreenTabContent(
                 )
                 Text(
                     text = secondaryDisplayInfo?.let {
-                        "ID=${it.displayId} · ${it.widthPx}x${it.heightPx} @ ${it.refreshRateHz.toInt()} Hz · Modo Touchpad DS4 + Telemetría"
+                        "ID=${it.displayId} · ${it.widthPx}x${it.heightPx} @ ${it.refreshRateHz.toInt()} Hz · Touchpad DS4 + Telemetría"
                     } ?: "En la AYN Thor Pro, la pantalla inferior AMOLED de 3.92\" se activará automáticamente aquí.",
                     color = Color(0xFF94A3B8),
                     fontSize = 13.sp,
@@ -323,7 +391,7 @@ private fun DualScreenTabContent(
             .fillMaxWidth()
             .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(12.dp)),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = "Monitor en vivo · Protocolo BACHATA/1 INPUT",
                 color = Color(0xFF38BDF8),
@@ -337,6 +405,9 @@ private fun DualScreenTabContent(
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
             )
+            Button(onClick = onLaunchSandboxSession) {
+                Text("Abrir Sesión Completa (Gamepad + Pantalla Inferior)")
+            }
         }
     }
 }
@@ -345,13 +416,19 @@ private fun DualScreenTabContent(
 private fun RuntimeTabContent(
     hardwareProfile: DeviceHardwareProfile?,
     runtimeStatus: RuntimeStatus?,
-    extractionMessage: String?,
+    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
+    installedDrivers: List<InstalledVulkanDriver>,
+    selectedDriverId: String?,
+    onSelectDriver: (String?) -> Unit,
+    onImportDriverZip: () -> Unit,
+    firmwareReport: FirmwareValidationReport?,
+    statusBannerMessage: String?,
     isExtracting: Boolean,
     onExtractRuntime: () -> Unit,
     onRefreshStatus: () -> Unit,
 ) {
     Text(
-        text = "Runtime ARM64 & Drivers",
+        text = "Runtime ARM64, Drivers & Firmware",
         fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
         color = Color.White,
@@ -362,17 +439,15 @@ private fun RuntimeTabContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatusRow("NDK · AF_UNIX Bridge (libaegis_bridge.so)", nativeStackStatus.afUnixBridgeLoaded)
+            StatusRow("NDK · X11 / ALSA / SysVSHM (libbachata_xserver.so)", nativeStackStatus.xServerNativeLoaded)
+            StatusRow("NDK · Mesa Turnip Loader (libadrenotools.so)", nativeStackStatus.adrenotoolsLoaded)
+            StatusRow("NDK · Vortek Vulkan Server (libvortekrenderer.so)", nativeStackStatus.vortekRendererLoaded)
             StatusRow("Host Loader (libaegis_host_loader.so)", runtimeStatus?.hostLoaderPresent == true)
             StatusRow("Archivo runtime.zip en assets", runtimeStatus?.bundledRuntimeAssetPresent == true)
             StatusRow("Rootfs Debian/glibc extraído", runtimeStatus?.rootfsExtracted == true)
-            StatusRow("Binario shadps4-arm64", runtimeStatus?.emulatorBinaryPresent == true)
-            Text(
-                text = "Driver recomendado: ${hardwareProfile?.recommendedDriver?.displayName ?: "Mesa Turnip"}",
-                color = Color(0xFF38BDF8),
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-            extractionMessage?.let {
+            StatusRow("Binario shadps4-arm64-fex", runtimeStatus?.emulatorBinaryPresent == true)
+            statusBannerMessage?.let {
                 Text(text = it, color = Color(0xFFFBBF24), fontSize = 13.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -383,9 +458,93 @@ private fun RuntimeTabContent(
                     Text(if (isExtracting) "Extrayendo..." else "Extraer Runtime Embebido")
                 }
                 OutlinedButton(onClick = onRefreshStatus) {
-                    Text("Refrescar Estado")
+                    Text("Refrescar")
                 }
             }
+        }
+    }
+
+    // Mesa Turnip / Custom Vulkan Driver Manager
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Drivers Vulkan (Mesa Turnip / Adrenotools)", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Recomendado: ${hardwareProfile?.recommendedDriver?.displayName ?: "Mesa Turnip"}",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                Button(onClick = onImportDriverZip) {
+                    Text("Importar .zip")
+                }
+            }
+
+            if (installedDrivers.isEmpty()) {
+                Text(
+                    text = "Usando driver Vulkan del sistema. Importa un paquete Mesa Turnip (.zip de Adrenotools) para Adreno 740.",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 13.sp,
+                )
+            } else {
+                installedDrivers.forEach { driver ->
+                    val isSelected = driver.id == selectedDriverId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) Color(0xFF1E3A5F) else Color(0xFF0E1422))
+                            .clickable { onSelectDriver(driver.id) }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${driver.name} (${driver.version})",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            text = if (isSelected) "ACTIVO" else "Seleccionar",
+                            color = if (isSelected) Color(0xFF34D399) else Color(0xFF94A3B8),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Legal user-dumped PS4 .sprx firmware module checklist
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val found = firmwareReport?.totalSprxFound ?: 0
+            Text(
+                text = "Módulos de Firmware PS4 (.sprx) — $found encontrados",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = if (firmwareReport?.hasCoreMinimum == true) {
+                    "Todos los módulos base recomendados están presentes."
+                } else {
+                    "Faltan módulos base (${firmwareReport?.missingCoreModules?.size ?: 0}): colócalos desde el dump legal de tu PS4 en aegis_storage/firmware/."
+                },
+                color = if (firmwareReport?.hasCoreMinimum == true) Color(0xFF34D399) else Color(0xFF94A3B8),
+                fontSize = 13.sp,
+            )
         }
     }
 }

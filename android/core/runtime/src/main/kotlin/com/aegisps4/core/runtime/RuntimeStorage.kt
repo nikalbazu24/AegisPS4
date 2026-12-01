@@ -41,10 +41,15 @@ class RuntimeStorage(private val context: Context) {
     val logsDir: File = File(storageRoot, "logs")
 
     val controlSocketFile: File = File(runDir, "control.sock")
-    val alsaSocketFile: File = File(runDir, "alsa.sock")
-    val vortekSocketFile: File = File(runDir, "vortek.sock")
+    val alsaSocketFile: File = File(storageRoot, "tmp/.sound/AS0")
+    val vortekSocketFile: File = File(storageRoot, "tmp/.vortek/V0")
+    val sysvshmSocketFile: File = File(storageRoot, "tmp/.sysvshm/SM0")
 
-    val emulatorBinary: File = File(rootfsDir, "bin/shadps4-arm64")
+    val emulatorBinary: File
+        get() {
+            val fexBinary = File(rootfsDir, "host/shadps4-arm64-fex")
+            return if (fexBinary.isFile) fexBinary else File(rootfsDir, "bin/shadps4-arm64")
+        }
     val vortekIcdJson: File = File(rootfsDir, "host/vulkan/icd.d/vortek.json")
     val hostLoaderFile: File = File(context.applicationInfo.nativeLibraryDir, HOST_LOADER_FILENAME)
 
@@ -111,7 +116,11 @@ class RuntimeStorage(private val context: Context) {
                                 out.write(buffer, 0, read)
                             }
                         }
-                        if (entry.name.startsWith("bin/") || entry.name.endsWith(".so")) {
+                        if (entry.name.startsWith("bin/") ||
+                            entry.name.startsWith("host/shadps4") ||
+                            entry.name.endsWith(".so") ||
+                            entry.name.contains(".so.")
+                        ) {
                             target.setExecutable(true, false)
                         }
                         count++
