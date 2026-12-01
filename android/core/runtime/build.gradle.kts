@@ -10,6 +10,18 @@ android {
     defaultConfig {
         minSdk = 31
         consumerProguardFiles("consumer-rules.pro")
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    if (project.findProperty("aegisEnableNdk")?.toString()?.toBoolean() == true) {
+        externalNativeBuild {
+            cmake {
+                path = file("../../native/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
     }
 
     compileOptions {

@@ -67,10 +67,10 @@ jobs:
         run: |
           gradle :core:protocol:test :core:runtime:testDebugUnitTest --stacktrace
 
-      - name: Assemble AegisPS4 Debug APK
+      - name: Assemble AegisPS4 Debug APK (with NDK AF_UNIX bridge)
         working-directory: android
         run: |
-          gradle :app:assembleDebug --stacktrace
+          gradle :app:assembleDebug -PaegisEnableNdk=true --stacktrace
 
       - name: Upload AegisPS4 Debug APK
         uses: actions/upload-artifact@v4
