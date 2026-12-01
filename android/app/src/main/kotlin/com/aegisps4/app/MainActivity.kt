@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
                     pushCompanionTelemetry()
                 },
                 runtimeStatus = runtimeStatus,
-                nativeBridgeLoaded = AegisUnixServerSocket.isNativeBridgeLoaded,
+                nativeStackStatus = com.aegisps4.core.runtime.NativeHostStack.inspect(),
                 installedGames = installedGames,
                 installedDrivers = installedDrivers,
                 selectedDriverId = selectedDriverId,

@@ -76,7 +76,7 @@ fun AegisDashboardScreen(
     selectedTier: PerformanceTier,
     onSelectTier: (PerformanceTier) -> Unit,
     runtimeStatus: RuntimeStatus?,
-    nativeBridgeLoaded: Boolean,
+    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
     installedGames: List<InstalledPs4Game>,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
@@ -205,7 +205,7 @@ fun AegisDashboardScreen(
                         AegisTab.RUNTIME -> RuntimeTabContent(
                             hardwareProfile = hardwareProfile,
                             runtimeStatus = runtimeStatus,
-                            nativeBridgeLoaded = nativeBridgeLoaded,
+                            nativeStackStatus = nativeStackStatus,
                             installedDrivers = installedDrivers,
                             selectedDriverId = selectedDriverId,
                             onSelectDriver = onSelectDriver,
@@ -416,7 +416,7 @@ private fun DualScreenTabContent(
 private fun RuntimeTabContent(
     hardwareProfile: DeviceHardwareProfile?,
     runtimeStatus: RuntimeStatus?,
-    nativeBridgeLoaded: Boolean,
+    nativeStackStatus: com.aegisps4.core.runtime.NativeHostStackStatus,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
     onSelectDriver: (String?) -> Unit,
@@ -439,11 +439,14 @@ private fun RuntimeTabContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatusRow("Puente nativo AF_UNIX (libaegis_bridge.so)", nativeBridgeLoaded)
+            StatusRow("NDK · AF_UNIX Bridge (libaegis_bridge.so)", nativeStackStatus.afUnixBridgeLoaded)
+            StatusRow("NDK · X11 / ALSA / SysVSHM (libbachata_xserver.so)", nativeStackStatus.xServerNativeLoaded)
+            StatusRow("NDK · Mesa Turnip Loader (libadrenotools.so)", nativeStackStatus.adrenotoolsLoaded)
+            StatusRow("NDK · Vortek Vulkan Server (libvortekrenderer.so)", nativeStackStatus.vortekRendererLoaded)
             StatusRow("Host Loader (libaegis_host_loader.so)", runtimeStatus?.hostLoaderPresent == true)
             StatusRow("Archivo runtime.zip en assets", runtimeStatus?.bundledRuntimeAssetPresent == true)
             StatusRow("Rootfs Debian/glibc extraído", runtimeStatus?.rootfsExtracted == true)
-            StatusRow("Binario shadps4-arm64", runtimeStatus?.emulatorBinaryPresent == true)
+            StatusRow("Binario shadps4-arm64-fex", runtimeStatus?.emulatorBinaryPresent == true)
             statusBannerMessage?.let {
                 Text(text = it, color = Color(0xFFFBBF24), fontSize = 13.sp)
             }
