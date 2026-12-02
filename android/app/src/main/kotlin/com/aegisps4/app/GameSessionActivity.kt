@@ -732,11 +732,12 @@ private fun GameSessionScreen(
                     )
                     Text(
                         text = "$liveFps FPS",
-                        fontFamily = AegisFonts.Mono,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                        color = AegisColors.Blanco,
+                        style = AegisTextStyles.MonoData.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                            color = AegisColors.Blanco,
+                        ),
                     )
                 }
 
