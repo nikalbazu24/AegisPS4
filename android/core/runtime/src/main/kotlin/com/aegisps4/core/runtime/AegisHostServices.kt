@@ -124,7 +124,7 @@ class AegisHostServices(
                 val drawable = win.content ?: return 0L
                 val existing = drawable.texture as? GPUImage
                 if (existing != null) return existing.hardwareBufferPtr
-                val created = GPUImage(drawable, useHALPixelFormatBGRA8888)
+                val created = GPUImage(drawable, false, useHALPixelFormatBGRA8888)
                 drawable.setTexture(created)
                 return created.hardwareBufferPtr
             }

@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var statusBannerMessage by mutableStateOf<String?>(null)
     private var isExtracting by mutableStateOf(false)
     private var inputSequence by mutableLongStateOf(0L)
+    private var pendingCrashReportFile by mutableStateOf<java.io.File?>(null)
 
     private val pickDriverZipLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -212,6 +213,38 @@ class MainActivity : ComponentActivity() {
                 onLaunchGame = { game -> launchSession(game) },
                 onLaunchSandboxSession = { launchSession(null) },
             )
+
+            val crashFile = pendingCrashReportFile
+            if (crashFile != null) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pendingCrashReportFile = null },
+                    title = {
+                        androidx.compose.material3.Text("Cierre nativo capturado")
+                    },
+                    text = {
+                        androidx.compose.material3.Text(
+                            "AegisPS4 guardó la caja negra del cierre anterior (símbolo exacto + últimas 24 llamadas Vulkan + shadps4.log). ¿Quieres compartir el .txt ahora por Telegram?",
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                shareDiagnosticFile(crashFile)
+                                pendingCrashReportFile = null
+                            },
+                        ) {
+                            androidx.compose.material3.Text("Enviar por Telegram (.txt)")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = { pendingCrashReportFile = null },
+                        ) {
+                            androidx.compose.material3.Text("Cerrar")
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -228,6 +261,58 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             refreshAllState()
+        }
+        checkPendingNativeCrash()
+    }
+
+    private fun checkPendingNativeCrash() {
+        val rawCrash = java.io.File(runtimeStorage.logsDir, "last_native_crash.txt")
+        if (!rawCrash.isFile) return
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val outFile = java.io.File(runtimeStorage.logsDir, "aegis_native_crash_$stamp.txt")
+        val shadLog = java.io.File(runtimeStorage.storageRoot, "xdg/data/shadPS4/log/shadps4.log")
+        val shadCfg = java.io.File(runtimeStorage.storageRoot, "xdg/data/shadPS4/config.json")
+        val ansiRegex = Regex("\u001B\\[[;\\d]*m")
+        val merged = buildString {
+            appendLine(runCatching { rawCrash.readText().trim() }.getOrDefault("(error leyendo caja negra)"))
+            appendLine()
+            appendLine("--- shadps4.log (last 400 lines) ---")
+            if (shadLog.isFile) {
+                runCatching { shadLog.readLines().takeLast(400) }.getOrDefault(emptyList())
+                    .forEach { appendLine(it.replace(ansiRegex, "")) }
+            } else {
+                appendLine("(sin shadps4.log)")
+            }
+            appendLine()
+            appendLine("--- config.json ---")
+            if (shadCfg.isFile) {
+                appendLine(runCatching { shadCfg.readText().trim() }.getOrDefault("(sin config.json)"))
+            }
+        }
+        runCatching {
+            outFile.writeText(merged)
+            rawCrash.delete()
+            pendingCrashReportFile = outFile
+        }
+    }
+
+    private fun shareDiagnosticFile(file: java.io.File) {
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                file,
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "AegisPS4 Native Crash Report")
+                clipData = android.content.ClipData.newRawUri("AegisPS4 Crash Report", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Enviar reporte AegisPS4 (Telegram / archivo)"))
+        }.onFailure { err ->
+            statusBannerMessage = "No se pudo compartir reporte: ${err.message}"
         }
     }
 
