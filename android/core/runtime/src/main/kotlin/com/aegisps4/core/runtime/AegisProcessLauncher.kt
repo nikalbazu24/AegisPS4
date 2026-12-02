@@ -144,6 +144,17 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
             }
             """.trimIndent() + "\n",
         )
+
+        // Sync user-imported .sprx modules from firmwareDir into shadPS4's sys_modules dir
+        val sysModulesDir = File(userDir, "sys_modules").apply { mkdirs() }
+        storage.firmwareDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".sprx", ignoreCase = true) }
+            ?.forEach { src ->
+                val dst = File(sysModulesDir, src.name)
+                if (!dst.exists() || dst.length() != src.length() || dst.lastModified() < src.lastModified()) {
+                    runCatching { src.copyTo(dst, overwrite = true) }
+                }
+            }
     }
 
     fun launch(config: LaunchConfiguration): Process {

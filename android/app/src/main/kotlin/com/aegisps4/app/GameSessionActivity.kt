@@ -347,10 +347,11 @@ class GameSessionActivity : ComponentActivity() {
     ) {
         lifecycleScope.launch {
             var status = storage.inspectStatus()
-            if (!status.isReadyToLaunch && status.bundledRuntimeAssetPresent) {
+            if (storage.needsRuntimeUpdate()) {
+                val isUpgrade = status.isReadyToLaunch
                 shaderWarmup = ShaderWarmupProgress(
                     active = true,
-                    stageTitle = "0/3 · Instalando Runtime ARM64 (primera vez)",
+                    stageTitle = if (isUpgrade) "0/3 · Actualizando Runtime ARM64" else "0/3 · Instalando Runtime ARM64 (primera vez)",
                     detailLine = "Extrayendo rootfs Debian/glibc + shadps4-arm64-fex...",
                     compiledCount = 0,
                     totalCount = 100,
@@ -358,8 +359,8 @@ class GameSessionActivity : ComponentActivity() {
                     driverLabel = activeDriverName,
                     isFirstTimeBuild = true,
                 )
-                lastNotice = "Extrayendo runtime ARM64 embebido..."
-                appendLog("Extrayendo runtime.zip embebido automáticamente antes de arrancar...")
+                lastNotice = if (isUpgrade) "Actualizando runtime ARM64..." else "Extrayendo runtime ARM64 embebido..."
+                appendLog(if (isUpgrade) "Actualizando runtime.zip tras actualización de APK..." else "Extrayendo runtime.zip embebido automáticamente antes de arrancar...")
                 val extractRes = withContext(Dispatchers.IO) {
                     storage.extractBundledRuntime { count ->
                         runOnUiThread {

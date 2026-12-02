@@ -89,6 +89,27 @@ class RuntimeStorage(private val context: Context) {
         )
     }
 
+    private val runtimeStampFile: File = File(rootfsDir, ".aegis_runtime_stamp")
+
+    private fun currentApkRuntimeStamp(): String = runCatching {
+        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            pkg.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pkg.versionCode.toLong()
+        }
+        "${versionCode}:${pkg.lastUpdateTime}"
+    }.getOrDefault("unknown")
+
+    fun needsRuntimeUpdate(): Boolean {
+        if (!hasBundledRuntimeAsset()) return false
+        val status = inspectStatus()
+        if (!status.isReadyToLaunch) return true
+        val installedStamp = runCatching { runtimeStampFile.readText().trim() }.getOrNull()
+        return installedStamp != currentApkRuntimeStamp()
+    }
+
     /**
      * Safely extracts `assets/runtime/runtime.zip` into [rootfsDir] with Zip-Slip protection.
      */
@@ -134,6 +155,7 @@ class RuntimeStorage(private val context: Context) {
                 }
             }
         }
+        runCatching { runtimeStampFile.writeText(currentApkRuntimeStamp()) }
         onProgress(count)
         count
     }
