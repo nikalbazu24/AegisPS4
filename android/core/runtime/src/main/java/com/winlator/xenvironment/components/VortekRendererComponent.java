@@ -69,6 +69,11 @@ public class VortekRendererComponent {
         }
     }
 
+    public boolean handleExtraData(long contextPtr, int requestId, int requestLength) {
+        if (!NATIVE_LOADED || contextPtr == 0L) return false;
+        return handleExtraDataRequest(contextPtr, requestId, requestLength);
+    }
+
     // ---- Callbacks invoked from native vk_context.c via JNI ----
     @SuppressWarnings("unused")
     public int getWindowWidth(int windowId) {
@@ -95,5 +100,5 @@ public class VortekRendererComponent {
     private native void initVulkanWrapper(String nativeLibraryDir, String libvulkanPath);
     private native long createVkContext(int clientFd, Options options);
     private native void destroyVkContext(long contextPtr);
-    private native boolean handleExtraDataRequest(long contextPtr, int requestId, byte[] data);
+    private native boolean handleExtraDataRequest(long contextPtr, int requestId, int requestLength);
 }

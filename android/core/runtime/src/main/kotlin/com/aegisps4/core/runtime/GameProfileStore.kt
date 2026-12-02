@@ -29,13 +29,30 @@ class GameProfileStore(private val profilesDir: File) {
         /**
          * Curated starting recommendations for AYN Thor Pro (Snapdragon 8 Gen 2 · 12 GB RAM · Adreno 740).
          */
-        fun smartDefaultFor(titleId: String, tier: PerformanceTier): GameRuntimeProfile {
+        fun smartDefaultFor(
+            titleId: String,
+            tier: PerformanceTier,
+            gameTitle: String = "",
+        ): GameRuntimeProfile {
             val upper = titleId.uppercase()
+            val titleLower = gameTitle.lowercase()
             val baseMem = when (tier) {
                 PerformanceTier.SAFE_8GB -> 2560
                 PerformanceTier.THOR_PRO_12GB -> 4096
                 PerformanceTier.HIGH_16GB -> 6144
                 PerformanceTier.MALI_EXPERIMENTAL -> 3584
+            }
+
+            if (titleLower.contains("sons of sparta")) {
+                return GameRuntimeProfile(
+                    titleId = upper,
+                    resolutionHeight = if (tier == PerformanceTier.SAFE_8GB) 540 else 720,
+                    targetFps = 60,
+                    vortekMaxMemoryMb = baseMem,
+                    disableMotionBlur = true,
+                    disableChromaticAberration = false,
+                    notes = "Perfil Piloto AYN Thor Pro: 720p · objetivo 60 FPS estables · Vortek $baseMem MB.",
+                )
             }
 
             return when (upper) {
@@ -84,15 +101,19 @@ class GameProfileStore(private val profilesDir: File) {
         }
     }
 
-    fun loadOrDefault(titleId: String, tier: PerformanceTier): GameRuntimeProfile {
+    fun loadOrDefault(
+        titleId: String,
+        tier: PerformanceTier,
+        gameTitle: String = "",
+    ): GameRuntimeProfile {
         val file = profileFile(titleId)
         if (!file.isFile) {
-            return smartDefaultFor(titleId, tier)
+            return smartDefaultFor(titleId, tier, gameTitle)
         }
         return runCatching {
             val props = Properties()
             FileInputStream(file).use { props.load(it) }
-            val fallback = smartDefaultFor(titleId, tier)
+            val fallback = smartDefaultFor(titleId, tier, gameTitle)
             GameRuntimeProfile(
                 titleId = titleId.uppercase(),
                 resolutionHeight = props.getProperty("resolutionHeight")?.toIntOrNull() ?: fallback.resolutionHeight,

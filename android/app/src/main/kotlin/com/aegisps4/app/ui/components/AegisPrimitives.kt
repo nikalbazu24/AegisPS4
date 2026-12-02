@@ -335,16 +335,16 @@ fun AegisPrimaryButton(
     icon: AegisIconKind? = null,
 ) {
     val bgColor = if (enabled) AegisColors.Blanco else AegisColors.Acero.copy(alpha = 0.35f)
-    val fgColor = if (enabled) AegisColors.Marino else AegisColors.Niebla
+    val fgColor = if (enabled) AegisColors.Abismo else AegisColors.Niebla
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 50.dp)
+            .height(44.dp)
             .drawBehind {
                 if (enabled) {
-                    val glowLayers = listOf(14.dp to 0.14f, 22.dp to 0.10f, 26.dp to 0.06f)
+                    val glowLayers = listOf(12.dp to 0.12f, 20.dp to 0.08f)
                     for ((spreadDp, a) in glowLayers) {
-                        val s = spreadDp.toPx() * 0.45f
+                        val s = spreadDp.toPx() * 0.40f
                         drawRoundRect(
                             color = AegisColors.Blanco.copy(alpha = a),
                             topLeft = Offset(-s, -s),
@@ -358,29 +358,31 @@ fun AegisPrimaryButton(
             .clip(CircleShape)
             .background(bgColor)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 26.dp, vertical = 13.dp),
+            .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (icon != null) {
-                AegisStrokeIcon(kind = icon, color = fgColor, size = 18.dp)
+                AegisStrokeIcon(kind = icon, color = fgColor, size = 16.dp)
             }
             Text(
                 text = text,
                 fontFamily = InterFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
                 color = fgColor,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
 }
 
 /**
- * Secondary pill button (`Superficie` background + `Linea` border, min 44 dp height).
+ * Secondary pill button (`Superficie` background + `Linea` border, fixed 42 dp height).
  */
 @Composable
 fun AegisSecondaryButton(
@@ -400,13 +402,13 @@ fun AegisSecondaryButton(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 46.dp)
+            .height(42.dp)
             .aegisFocusable(cornerRadius = 999.dp)
             .clip(CircleShape)
             .background(AegisColors.Superficie)
             .border(1.5.dp, borderColor, CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 11.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -414,14 +416,16 @@ fun AegisSecondaryButton(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (icon != null) {
-                AegisStrokeIcon(kind = icon, color = textColor, size = 16.dp)
+                AegisStrokeIcon(kind = icon, color = textColor, size = 15.dp)
             }
             Text(
                 text = text,
                 fontFamily = InterFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.5.sp,
                 color = textColor,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

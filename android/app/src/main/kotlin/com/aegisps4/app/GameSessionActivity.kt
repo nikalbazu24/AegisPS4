@@ -211,6 +211,7 @@ class GameSessionActivity : ComponentActivity() {
                     liveMemory = liveMemory,
                     temperatureC = temperatureC,
                     lastNotice = lastNotice,
+                    recentLogs = sessionLogs.takeLast(6),
                     showPauseOverlay = showPauseOverlay,
                     glRenderer = glRenderer,
                     onGlSurfaceReady = { view -> glSurfaceView = view },
@@ -344,37 +345,77 @@ class GameSessionActivity : ComponentActivity() {
         customDriver: File?,
         precompileShaders: Boolean,
     ) {
-        val status = storage.inspectStatus()
-        if (!status.isReadyToLaunch) {
-            appendLog("Runtime ARM64 incompleto (loader=${status.hostLoaderPresent}, rootfs=${status.rootfsExtracted}, bin=${status.emulatorBinaryPresent}).")
-            lastNotice = "Runtime ARM64 incompleto · extráelo en Ajustes → Archivos"
-            showPauseOverlay = true
-            return
-        }
-
-        val cacheStatus = shaderCacheManager.inspectGameCache(titleId, activeDriverFingerprint)
-        val shouldRunFirstTimeOverlay = precompileShaders && !cacheStatus.isWarmedUp
-
-        if (shouldRunFirstTimeOverlay) {
-            shaderWarmup = ShaderWarmupProgress(
-                active = true,
-                stageTitle = "1/3 · Analizando módulos y sombreadores",
-                detailLine = "Preparando caché Vulkan y caché JIT FEXCore para $titleId...",
-                compiledCount = 0,
-                totalCount = 0,
-                fraction = 0.08f,
-                driverLabel = activeDriverName,
-                isFirstTimeBuild = true,
-            )
-            lastNotice = "Compilando sombreadores (1ª ejecución) · $activeDriverName"
-            pushCompanionTelemetry()
-        } else if (cacheStatus.isWarmedUp) {
-            lastNotice = "Caché de sombreadores lista (${cacheStatus.compiledPipelines} pipelines) · arranque rápido"
-            appendLog("Caché caliente detectada para $titleId (${cacheStatus.compiledPipelines} pipelines).")
-            pushCompanionTelemetry()
-        }
-
         lifecycleScope.launch {
+            var status = storage.inspectStatus()
+            if (!status.isReadyToLaunch && status.bundledRuntimeAssetPresent) {
+                shaderWarmup = ShaderWarmupProgress(
+                    active = true,
+                    stageTitle = "0/3 · Instalando Runtime ARM64 (primera vez)",
+                    detailLine = "Extrayendo rootfs Debian/glibc + shadps4-arm64-fex...",
+                    compiledCount = 0,
+                    totalCount = 100,
+                    fraction = 0.05f,
+                    driverLabel = activeDriverName,
+                    isFirstTimeBuild = true,
+                )
+                lastNotice = "Extrayendo runtime ARM64 embebido..."
+                appendLog("Extrayendo runtime.zip embebido automáticamente antes de arrancar...")
+                val extractRes = withContext(Dispatchers.IO) {
+                    storage.extractBundledRuntime { count ->
+                        runOnUiThread {
+                            val pct = (count.toFloat() / 650f).coerceIn(0.05f, 0.22f)
+                            shaderWarmup = shaderWarmup.copy(
+                                detailLine = "Extrayendo runtime ARM64... ($count archivos)",
+                                fraction = pct,
+                            )
+                        }
+                    }
+                }
+                extractRes.onFailure { err ->
+                    appendLog("Error extrayendo runtime.zip: ${err.message}")
+                    lastNotice = "Error extrayendo runtime: ${err.message}"
+                    shaderWarmup = shaderWarmup.copy(active = false)
+                    showPauseOverlay = true
+                    return@launch
+                }.onSuccess { count ->
+                    appendLog("Runtime ARM64 extraído correctamente ($count archivos).")
+                }
+                status = storage.inspectStatus()
+            }
+
+            if (!status.isReadyToLaunch) {
+                appendLog("Runtime ARM64 incompleto (loader=${status.hostLoaderPresent}, rootfs=${status.rootfsExtracted}, bin=${status.emulatorBinaryPresent}).")
+                lastNotice = "Runtime ARM64 incompleto · extráelo en Ajustes → Archivos"
+                shaderWarmup = shaderWarmup.copy(active = false)
+                showPauseOverlay = true
+                return@launch
+            }
+
+            val cacheStatus = shaderCacheManager.inspectGameCache(titleId, activeDriverFingerprint)
+            val shouldRunFirstTimeOverlay = precompileShaders && !cacheStatus.isWarmedUp
+
+            if (shouldRunFirstTimeOverlay) {
+                shaderWarmup = ShaderWarmupProgress(
+                    active = true,
+                    stageTitle = "1/3 · Analizando módulos y sombreadores",
+                    detailLine = "Preparando caché Vulkan y caché JIT FEXCore para $titleId...",
+                    compiledCount = 0,
+                    totalCount = 0,
+                    fraction = 0.24f,
+                    driverLabel = activeDriverName,
+                    isFirstTimeBuild = true,
+                )
+                lastNotice = "Compilando sombreadores (1ª ejecución) · $activeDriverName"
+                pushCompanionTelemetry()
+            } else {
+                shaderWarmup = shaderWarmup.copy(active = false)
+                if (cacheStatus.isWarmedUp) {
+                    lastNotice = "Caché de sombreadores lista (${cacheStatus.compiledPipelines} pipelines) · arranque rápido"
+                    appendLog("Caché caliente detectada para $titleId (${cacheStatus.compiledPipelines} pipelines).")
+                    pushCompanionTelemetry()
+                }
+            }
+
             if (shouldRunFirstTimeOverlay) {
                 val scanned = withContext(Dispatchers.IO) {
                     shaderCacheManager.ensureGameCacheDirs(titleId)
@@ -389,7 +430,7 @@ class GameSessionActivity : ComponentActivity() {
                         "Inicializando caché de pipelines Vulkan y JIT ARM64..."
                     },
                     totalCount = scanned.coerceAtLeast(1),
-                    fraction = 0.24f,
+                    fraction = 0.34f,
                 )
                 pushCompanionTelemetry()
             }
@@ -624,6 +665,7 @@ private fun GameSessionScreen(
     liveMemory: LiveMemorySnapshot?,
     temperatureC: Int,
     lastNotice: String,
+    recentLogs: List<String>,
     showPauseOverlay: Boolean,
     glRenderer: com.aegisps4.core.runtime.AegisX11GlRenderer,
     onGlSurfaceReady: (android.opengl.GLSurfaceView) -> Unit,
@@ -687,6 +729,7 @@ private fun GameSessionScreen(
                     liveMemory = liveMemory,
                     temperatureC = temperatureC,
                     lastNotice = lastNotice,
+                    recentLogs = recentLogs,
                     onResume = onTogglePause,
                     onSaveState = onSaveState,
                     onLoadState = onLoadState,
@@ -847,6 +890,7 @@ private fun PauseOverlay(
     liveMemory: LiveMemorySnapshot?,
     temperatureC: Int,
     lastNotice: String,
+    recentLogs: List<String>,
     onResume: () -> Unit,
     onSaveState: () -> Unit,
     onLoadState: () -> Unit,
@@ -862,12 +906,12 @@ private fun PauseOverlay(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(AegisColors.Abismo.copy(alpha = 0.80f))
-            .padding(horizontal = 36.dp, vertical = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(42.dp),
+            .background(AegisColors.Abismo.copy(alpha = 0.86f))
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left: Giant glowing FPS + 20-slash GPU, CPU, Temperature bars
+        // Left: Giant glowing FPS + 20-slash GPU, CPU, Temperature bars + Live Core Console
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -880,30 +924,30 @@ private fun PauseOverlay(
             )
             Text(
                 text = gameTitle,
-                style = AegisTextStyles.SectionTitle,
+                style = AegisTextStyles.SectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp),
                 maxLines = 1,
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = fps.toString(),
-                    style = AegisTextStyles.GiantFps,
+                    style = AegisTextStyles.GiantFps.copy(fontSize = 48.sp, lineHeight = 52.sp),
                 )
                 Text(
                     text = "CUADROS/S",
                     style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Corte),
-                    modifier = Modifier.padding(bottom = 14.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AegisTelemetrySlashBar(
                     label = "GPU",
                     valueText = "$gpuPct%",
@@ -924,24 +968,42 @@ private fun PauseOverlay(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = lastNotice,
-                style = AegisTextStyles.MonoData,
-                maxLines = 2,
-            )
+            // Compact live diagnostic log console so on-device boot status/errors are immediately visible
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AegisColors.Superficie.copy(alpha = 0.92f))
+                    .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = lastNotice,
+                    style = AegisTextStyles.MonoData.copy(fontSize = 10.sp, color = AegisColors.Corte),
+                    maxLines = 1,
+                )
+                recentLogs.takeLast(4).forEach { line ->
+                    Text(
+                        text = line,
+                        style = AegisTextStyles.MonoData.copy(fontSize = 9.5.sp, color = AegisColors.Niebla),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         // Right: Pause menu list with Panel background + 50° cyan slash on active item
         Column(
             modifier = Modifier
-                .width(340.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AegisColors.Marino.copy(alpha = 0.88f))
-                .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(18.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .width(300.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(AegisColors.Marino.copy(alpha = 0.92f))
+                .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(16.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             PauseMenuItem.entries.forEach { item ->
                 val selected = item == activeItem
@@ -959,14 +1021,14 @@ private fun PauseOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .aegisFocusable(cornerRadius = 14.dp, onFocused = { activeItem = item })
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(44.dp)
+                        .aegisFocusable(cornerRadius = 12.dp, onFocused = { activeItem = item })
+                        .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) AegisColors.Panel else ComposeColor.Transparent)
                         .border(
                             width = if (selected) 1.dp else 0.dp,
                             color = if (selected) AegisColors.Linea else ComposeColor.Transparent,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                         )
                         .clickable {
                             activeItem = item
@@ -979,28 +1041,29 @@ private fun PauseOverlay(
                                 PauseMenuItem.EXIT -> onExit()
                             }
                         }
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (selected) {
                         AegisSlash(
                             width = 4.dp,
-                            height = 16.dp,
+                            height = 14.dp,
                             lit = true,
                             color = if (item.isDanger) AegisColors.Peligro else AegisColors.Corte,
                             glowColor = if (item.isDanger) AegisColors.Peligro else AegisColors.CorteBorde,
                         )
                     } else {
-                        Spacer(modifier = Modifier.width(18.dp))
+                        Spacer(modifier = Modifier.width(16.dp))
                     }
-                    AegisStrokeIcon(kind = item.icon, color = iconColor, size = 19.dp)
+                    AegisStrokeIcon(kind = item.icon, color = iconColor, size = 17.dp)
                     Text(
                         text = item.label,
                         fontFamily = InterFamily,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                         color = textColor,
+                        maxLines = 1,
                     )
                 }
             }

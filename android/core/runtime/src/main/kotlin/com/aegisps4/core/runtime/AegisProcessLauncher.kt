@@ -37,6 +37,7 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
         val xdgDataDir = File(storage.storageRoot, "xdg/data").apply { mkdirs() }
         val xdgConfigDir = File(storage.storageRoot, "xdg/config").apply { mkdirs() }
         val xdgCacheDir = File(storage.storageRoot, "xdg/cache").apply { mkdirs() }
+        val tmpDir = File(storage.storageRoot, "tmp").apply { mkdirs() }
 
         // Ensure shadPS4 enables persistent pipeline/shader caching on disk
         ensureShadPs4CacheConfig(xdgDataDir, config)
@@ -69,12 +70,20 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
 
         val env = linkedMapOf(
             "HOME" to storage.storageRoot.absolutePath,
+            "TMPDIR" to tmpDir.absolutePath,
             "XDG_DATA_HOME" to xdgDataDir.absolutePath,
             "XDG_CONFIG_HOME" to xdgConfigDir.absolutePath,
             "XDG_CACHE_HOME" to xdgCacheDir.absolutePath,
+            "LD_LIBRARY_PATH" to libraryPath,
             "DISPLAY" to ":0",
+            "SDL_VIDEODRIVER" to "x11",
+            "SDL_AUDIODRIVER" to "dummy",
+            "XKB_CONFIG_ROOT" to File(storage.rootfsDir, "usr/share/X11/xkb").absolutePath,
+            "SSL_CERT_FILE" to File(storage.rootfsDir, "etc/ssl/certs/ca-certificates.crt").absolutePath,
+            "ANDROID_SYSVSHM_SERVER" to storage.sysvshmSocketFile.absolutePath,
             "BACHATA_ALSA_SOCKET" to storage.alsaSocketFile.absolutePath,
             "BACHATA_VORTEK_SOCKET" to storage.vortekSocketFile.absolutePath,
+            "BACHATA_VORTEK_HANDSHAKE" to "0",
             "BACHATA_VORTEK_LOG_LEVEL" to if (config.enableVortekDebug) "2" else "1",
             "VK_ICD_FILENAMES" to storage.vortekIcdJson.absolutePath,
             "AEGIS_TARGET_HEIGHT" to config.resolutionHeight.toString(),

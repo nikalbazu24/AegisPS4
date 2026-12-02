@@ -147,8 +147,8 @@ class AegisHostServices(
             UnixSocketConfig.create(rootPath, UnixSocketConfig.VORTEK_SERVER_PATH),
             object : ConnectionHandler {
                 override fun handleNewConnection(client: ConnectedClient) {
-                    val ctxPtr = vortek.createContext(client.fd, vortekOptions)
-                    client.tag = ctxPtr
+                    // Context is created lazily when client sends REQUEST_CODE_CREATE_CONTEXT (1).
+                    client.tag = 0L
                 }
 
                 override fun handleConnectionShutdown(client: ConnectedClient) {
@@ -162,13 +162,41 @@ class AegisHostServices(
             object : RequestHandler {
                 override fun handleRequest(client: ConnectedClient): Boolean {
                     val input = client.getInputStream() ?: return false
-                    return input.available() >= 0
+                    if (input.available() < 8) return false
+
+                    val firstWord = input.readInt()
+                    val requestLength = input.readInt()
+                    val packedCode = firstWord ushr 16
+                    val packedId = firstWord and 0xFFFF
+
+                    return when {
+                        firstWord == 1 -> {
+                            // REQUEST_CODE_CREATE_CONTEXT
+                            val existing = (client.tag as? Long) ?: 0L
+                            if (existing != 0L) {
+                                true
+                            } else {
+                                val ctxPtr = vortek.createContext(client.fd, vortekOptions)
+                                client.tag = ctxPtr
+                                ctxPtr != 0L
+                            }
+                        }
+                        packedCode == 2 -> {
+                            // PACK16(REQUEST_CODE_SEND_EXTRA_DATA=2, requestId)
+                            val ctxPtr = (client.tag as? Long) ?: 0L
+                            if (ctxPtr == 0L) false
+                            else vortek.handleExtraData(ctxPtr, packedId, requestLength)
+                        }
+                        else -> false
+                    }
                 }
             },
         ).apply {
-            setInitialInputBufferCapacity(65536)
-            setInitialOutputBufferCapacity(65536)
-            setCanReceiveAncillaryMessages(true)
+            // Must be exactly HEADER_SIZE (8 bytes) so extra-data payload bytes stay in client.fd
+            // for native sock_read() inside handleExtraDataRequest().
+            setInitialInputBufferCapacity(8)
+            setInitialOutputBufferCapacity(0)
+            setMultithreadedClients(true)
             start()
         }
         vortekConnector = vortekConn

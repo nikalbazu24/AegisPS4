@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reloadGameProfiles() {
         gameProfiles = installedGames.associate { game ->
-            game.titleId to gameProfileStore.loadOrDefault(game.titleId, selectedTier)
+            game.titleId to gameProfileStore.loadOrDefault(game.titleId, selectedTier, game.title)
         }
     }
 
@@ -325,7 +325,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchSession(game: InstalledPs4Game?) {
-        val perGame = game?.let { gameProfiles[it.titleId] ?: gameProfileStore.loadOrDefault(it.titleId, selectedTier) }
+        val perGame = game?.let {
+            gameProfiles[it.titleId] ?: gameProfileStore.loadOrDefault(it.titleId, selectedTier, it.title)
+        }
         val effectiveDriverId = perGame?.driverIdOverride ?: selectedDriverId
         val activeDriver = installedDrivers.firstOrNull { it.id == effectiveDriverId }
 

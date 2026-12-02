@@ -142,8 +142,8 @@ fun LibraryScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Header row: mono subtitle + title + filter chips + quick folder picker
                 Row(
@@ -151,18 +151,18 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = "BIBLIOTECA · ${installedGames.size} ${if (installedGames.size == 1) "JUEGO" else "JUEGOS"}",
                             style = AegisTextStyles.MonoLabel,
                         )
                         Text(
                             text = "Tus juegos",
-                            style = AegisTextStyles.SectionTitle.copy(fontSize = 26.sp),
+                            style = AegisTextStyles.SectionTitle.copy(fontSize = 22.sp, lineHeight = 25.sp),
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LibraryFilter.entries.forEach { filter ->
                             AegisPillChip(
                                 text = filter.label,
@@ -204,14 +204,14 @@ fun LibraryScreen(
                     }
                 }
 
-                // Horizontal cover rail (108x120 dp cards)
+                // Horizontal cover rail (compact 92x96 dp tiles for 6-inch handhelds)
                 if (filteredGames.isNotEmpty()) {
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(132.dp),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp, end = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .height(104.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp, end = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         itemsIndexed(filteredGames, key = { _, g -> g.titleId }) { index, game ->
@@ -334,14 +334,15 @@ private fun FeaturedGameHero(
     Row(
         modifier = Modifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(26.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        // 300 dp featured cover (18 dp corners)
+        // Responsive featured cover: fills available hero height cleanly without overflowing
         Box(
             modifier = Modifier
-                .size(width = 270.dp, height = 270.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.5.dp, AegisColors.Linea, RoundedCornerShape(18.dp)),
+                .fillMaxHeight()
+                .width(220.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.dp, AegisColors.Linea, RoundedCornerShape(16.dp)),
         ) {
             if (coverBitmap != null) {
                 Image(
@@ -361,27 +362,27 @@ private fun FeaturedGameHero(
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            AegisCompatSlashes(compat = compat)
+            AegisCompatSlashes(compat = compat, barWidth = 4.dp, barHeight = 14.dp)
 
             Text(
                 text = game.title,
-                style = AegisTextStyles.HeroTitle,
-                maxLines = 2,
+                style = AegisTextStyles.HeroTitle.copy(fontSize = 24.sp, lineHeight = 28.sp),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
             Text(
                 text = noteText,
-                style = AegisTextStyles.Body,
-                maxLines = 2,
+                style = AegisTextStyles.Body.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Single luminous white primary CTA + secondary Details button
+            // Single luminous white primary CTA + secondary Details button (never vertically clipped)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AegisPrimaryButton(
@@ -397,18 +398,24 @@ private fun FeaturedGameHero(
             }
 
             // Size & metadata row
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
                     text = "${game.titleId} · V${game.appVersion}",
                     style = AegisTextStyles.MonoData,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = "TAMAÑO $sizeText",
                     style = AegisTextStyles.MonoData,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = "${resH}P · $fps FPS",
                     style = AegisTextStyles.MonoData.copy(color = AegisColors.Corte),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -511,24 +518,24 @@ private fun LibraryCoverTile(
     Box(
         modifier = Modifier
             .offset(y = lift)
-            .size(width = 108.dp, height = 120.dp)
+            .size(width = 92.dp, height = 94.dp)
             .drawBehind {
                 if (selected) {
-                    val glow = 6.dp.toPx()
+                    val glow = 5.dp.toPx()
                     drawRoundRect(
                         color = AegisColors.CorteBorde.copy(alpha = 0.42f),
                         topLeft = Offset(-glow, -glow),
                         size = Size(size.width + glow * 2f, size.height + glow * 2f),
-                        cornerRadius = CornerRadius(18.dp.toPx()),
+                        cornerRadius = CornerRadius(16.dp.toPx()),
                     )
                 }
             }
-            .aegisFocusable(cornerRadius = 14.dp, onFocused = onSelect)
-            .clip(RoundedCornerShape(14.dp))
+            .aegisFocusable(cornerRadius = 12.dp, onFocused = onSelect)
+            .clip(RoundedCornerShape(12.dp))
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = if (selected) AegisColors.Corte else AegisColors.LineaSuave,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onSelect),
     ) {
@@ -548,13 +555,13 @@ private fun LibraryCoverTile(
                             listOf(Color.Transparent, AegisColors.Abismo.copy(alpha = 0.88f)),
                         ),
                     )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = game.title,
                     fontFamily = InterFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 10.sp,
                     color = AegisColors.Blanco,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -591,33 +598,51 @@ private fun TechnicalFooterBar(
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .padding(top = 8.dp),
+            .padding(top = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val deviceText = hardwareProfile?.let {
             "${it.model.uppercase()} · ${it.socModel.uppercase()} · ${it.totalRamGb} GB"
         } ?: "ARM64 HANDHELD"
-        Text(text = "$deviceText · ${selectedTier.label.uppercase()}", style = AegisTextStyles.MonoLabel)
+        Text(
+            text = deviceText,
+            style = AegisTextStyles.MonoLabel.copy(fontSize = 10.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp),
+        )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = "GPU ${activeDriverName.uppercase()}",
-                style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Niebla),
+                style = AegisTextStyles.MonoLabel.copy(fontSize = 10.sp, color = AegisColors.Niebla),
+                maxLines = 1,
+                softWrap = false,
             )
             liveMemory?.let { mem ->
                 Text(
                     text = "RAM ${mem.usedMb}/${mem.totalMb} MB (${mem.usagePercent}%)",
                     style = AegisTextStyles.MonoLabel.copy(
+                        fontSize = 10.sp,
                         color = if (mem.usagePercent >= selectedTier.oomWarningPercent) AegisColors.Peligro else AegisColors.Corte,
                     ),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             Text(
-                text = if (secondaryDisplayInfo != null) "DOBLE PANTALLA ACTIVA" else if (runtimeReady) "CORE ARM64 OK" else "CORE PENDIENTE",
+                text = if (secondaryDisplayInfo != null) "DOBLE PANTALLA" else if (runtimeReady) "CORE OK" else "CORE AUTO",
                 style = AegisTextStyles.MonoLabel.copy(
+                    fontSize = 10.sp,
                     color = if (secondaryDisplayInfo != null || runtimeReady) AegisColors.CompatPerfecto else AegisColors.Acero,
                 ),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
