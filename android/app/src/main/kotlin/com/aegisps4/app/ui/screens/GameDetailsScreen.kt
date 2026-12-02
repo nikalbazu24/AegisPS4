@@ -54,18 +54,20 @@ import com.aegisps4.core.runtime.FirmwareValidationReport
 import com.aegisps4.core.runtime.GameRuntimeProfile
 import com.aegisps4.core.runtime.GameShaderCacheStatus
 import com.aegisps4.core.runtime.InstalledPs4Game
+import com.aegisps4.core.runtime.InstalledVulkanDriver
 
 /**
  * Screen 3 — Detalles del juego:
  * - Left 330 dp full-bleed cover column with code, glowing title, version & session info
  * - Right column: 5-bar inclined compatibility scale with active level lit, OK / AVISO notes,
- *   per-game settings (scale 0.75x/1x/1.5x, FPS cap 30/60/Libre, Vortek VRAM, Motion Blur),
- *   shader cache status, and single luminous white "Jugar" + "Partidas guardadas" buttons.
+ *   organized per-game settings (resolution 480p-1080p, FPS cap, per-game Vulkan driver,
+ *   Vortek VRAM, Motion Blur), shader cache status, and primary Play CTA.
  */
 @Composable
 fun GameDetailsScreen(
     game: InstalledPs4Game,
     profile: GameRuntimeProfile,
+    installedDrivers: List<InstalledVulkanDriver> = emptyList(),
     shaderCacheStatus: GameShaderCacheStatus?,
     firmwareReport: FirmwareValidationReport?,
     onClearShaderCache: () -> Unit,
@@ -82,6 +84,7 @@ fun GameDetailsScreen(
     var targetFps by remember(profile) { mutableIntStateOf(profile.targetFps) }
     var vortekMemMb by remember(profile) { mutableIntStateOf(profile.vortekMaxMemoryMb) }
     var disableMotionBlur by remember(profile) { mutableStateOf(profile.disableMotionBlur) }
+    var driverIdOverride by remember(profile) { mutableStateOf(profile.driverIdOverride) }
     var savedNotice by remember { mutableStateOf<String?>(null) }
 
     fun persist(
@@ -89,19 +92,23 @@ fun GameDetailsScreen(
         fps: Int = targetFps,
         vram: Int = vortekMemMb,
         noBlur: Boolean = disableMotionBlur,
+        driverOverride: String? = driverIdOverride,
     ) {
         resolutionHeight = res
         targetFps = fps
         vortekMemMb = vram
         disableMotionBlur = noBlur
+        driverIdOverride = driverOverride
         onSaveProfile(
             profile.copy(
                 resolutionHeight = res,
                 targetFps = fps,
                 vortekMaxMemoryMb = vram,
                 disableMotionBlur = noBlur,
+                driverIdOverride = driverOverride,
             ),
         )
+        savedNotice = "Ajuste guardado para ${game.titleId}"
     }
 
     AegisScreenBackground {
@@ -277,30 +284,42 @@ fun GameDetailsScreen(
                     }
                 }
 
-                // Per-game settings panel
+                // Per-game settings panel (organized & breathable for 6" handhelds)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(AegisColors.Marino.copy(alpha = 0.78f))
+                        .background(AegisColors.Marino.copy(alpha = 0.82f))
                         .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(18.dp))
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(text = "AJUSTES SOLO PARA ESTE JUEGO", style = AegisTextStyles.MonoLabel)
-
-                    // Scale: 0,75x (480p) / 1x (540p) / 1,5x (720p)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text("Escala interna", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
-                            Text("Resolución actual: ${resolutionHeight}p", style = AegisTextStyles.MonoData)
-                        }
+                        Text(text = "AJUSTES SOLO PARA ESTE JUEGO", style = AegisTextStyles.MonoLabel)
+                        AegisPillChip(
+                            text = "Restablecer",
+                            selected = false,
+                            onClick = {
+                                persist(res = 720, fps = 60, vram = 4096, noBlur = true, driverOverride = null)
+                            },
+                        )
+                    }
+
+                    // 1. Resolution
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Resolución interna · ${resolutionHeight}p",
+                            fontFamily = InterFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = AegisColors.Blanco,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(480 to "0,75×", 540 to "1×", 720 to "1,5×").forEach { (res, label) ->
+                            listOf(480 to "480p", 540 to "540p", 720 to "720p", 1080 to "1080p").forEach { (res, label) ->
                                 AegisPillChip(
                                     text = label,
                                     selected = resolutionHeight == res,
@@ -310,18 +329,17 @@ fun GameDetailsScreen(
                         }
                     }
 
-                    // FPS cap: 30 / 60 / Libre (0 or 120)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("Límite de cuadros", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
-                            Text("Objetivo: ${if (targetFps >= 120) "Libre" else "$targetFps FPS"}", style = AegisTextStyles.MonoData)
-                        }
+                    // 2. FPS cap
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Límite de cuadros · ${if (targetFps >= 120) "Libre" else "$targetFps FPS"}",
+                            fontFamily = InterFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = AegisColors.Blanco,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(30 to "30", 60 to "60", 120 to "Libre").forEach { (fps, label) ->
+                            listOf(30 to "30 FPS", 60 to "60 FPS", 120 to "Libre").forEach { (fps, label) ->
                                 AegisPillChip(
                                     text = label,
                                     selected = targetFps == fps,
@@ -331,18 +349,44 @@ fun GameDetailsScreen(
                         }
                     }
 
-                    // Vortek VRAM budget
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("Presupuesto Vulkan", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
-                            Text("Límite Vortek: $vortekMemMb MB", style = AegisTextStyles.MonoData)
-                        }
+                    // 3. Per-game Vulkan driver override
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val activeDriverLabel = installedDrivers.firstOrNull { it.id == driverIdOverride }?.name
+                            ?: "Global (Ajustes)"
+                        Text(
+                            "Driver Vulkan · $activeDriverLabel",
+                            fontFamily = InterFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = AegisColors.Blanco,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(2560 to "2,5G", 4096 to "4G", 5120 to "5G", 6144 to "6G").forEach { (mb, label) ->
+                            AegisPillChip(
+                                text = "Global",
+                                selected = driverIdOverride == null,
+                                onClick = { persist(driverOverride = null) },
+                            )
+                            installedDrivers.take(3).forEach { driver ->
+                                AegisPillChip(
+                                    text = driver.name.take(18),
+                                    selected = driverIdOverride == driver.id,
+                                    onClick = { persist(driverOverride = driver.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. Vortek VRAM budget
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Presupuesto VRAM (Vortek) · $vortekMemMb MB",
+                            fontFamily = InterFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = AegisColors.Blanco,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2560 to "2,5 GB", 4096 to "4 GB", 5120 to "5 GB", 6144 to "6 GB").forEach { (mb, label) ->
                                 AegisPillChip(
                                     text = label,
                                     selected = vortekMemMb == mb,
@@ -352,14 +396,14 @@ fun GameDetailsScreen(
                         }
                     }
 
-                    // Motion Blur toggle
+                    // 5. Motion Blur toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text("Desactivar desenfoque de movimiento", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Desactivar desenfoque de movimiento", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = AegisColors.Blanco)
                             Text("Mejora nitidez y libera memoria GPU", style = AegisTextStyles.MonoData)
                         }
                         AegisToggleSwitch(

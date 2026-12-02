@@ -12,8 +12,8 @@ android {
         applicationId = "com.aegisps4.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.4.8-phase4"
+        versionCode = 11
+        versionName = "0.4.9-phase4"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

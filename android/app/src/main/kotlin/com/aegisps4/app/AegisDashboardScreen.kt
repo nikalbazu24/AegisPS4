@@ -151,6 +151,7 @@ fun AegisDashboardScreen(
                 GameDetailsScreen(
                     game = current.game,
                     profile = profile,
+                    installedDrivers = installedDrivers,
                     shaderCacheStatus = shaderCacheStatuses[current.game.titleId],
                     firmwareReport = firmwareReport,
                     onClearShaderCache = { onClearGameShaderCache(current.game.titleId) },
