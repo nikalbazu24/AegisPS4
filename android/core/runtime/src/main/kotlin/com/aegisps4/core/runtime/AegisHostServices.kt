@@ -119,13 +119,12 @@ class AegisHostServices(
                 return win?.height?.toInt() ?: height
             }
 
-            override fun getWindowHardwareBuffer(windowId: Int, forceCreate: Boolean): Long {
+            override fun getWindowHardwareBuffer(windowId: Int, useHALPixelFormatBGRA8888: Boolean): Long {
                 val win = server.windowManager.getWindow(windowId) ?: return 0L
                 val drawable = win.content ?: return 0L
                 val existing = drawable.texture as? GPUImage
                 if (existing != null) return existing.hardwareBufferPtr
-                if (!forceCreate) return 0L
-                val created = GPUImage(drawable, false)
+                val created = GPUImage(drawable, useHALPixelFormatBGRA8888)
                 drawable.setTexture(created)
                 return created.hardwareBufferPtr
             }

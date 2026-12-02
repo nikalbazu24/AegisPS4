@@ -24,7 +24,7 @@ public class VortekRendererComponent {
     public interface WindowSurfaceBridge {
         int getWindowWidth(int windowId);
         int getWindowHeight(int windowId);
-        long getWindowHardwareBuffer(int windowId, boolean forceCreate);
+        long getWindowHardwareBuffer(int windowId, boolean useHALPixelFormatBGRA8888);
         void updateWindowContent(int windowId);
     }
 
