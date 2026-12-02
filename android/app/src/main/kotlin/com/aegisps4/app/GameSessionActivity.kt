@@ -138,6 +138,7 @@ class GameSessionActivity : ComponentActivity() {
     private var sessionState by mutableStateOf(SessionStateSnapshot())
     private var shaderWarmup by mutableStateOf(ShaderWarmupProgress())
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
+    private var liveRenderedFps by mutableIntStateOf(0)
     private var temperatureC by mutableIntStateOf(42)
     private var sessionElapsedSec by mutableLongStateOf(0L)
     private var lastNotice by mutableStateOf("Sesión lista · Pulsa atrás o el botón Pausa inferior para abrir el menú")
@@ -207,6 +208,7 @@ class GameSessionActivity : ComponentActivity() {
                     gameIconPath = gameIconPath,
                     presetLabel = presetLabel,
                     sessionState = sessionState,
+                    liveFps = maxOf(sessionState.fps, liveRenderedFps),
                     shaderWarmup = shaderWarmup,
                     liveMemory = liveMemory,
                     temperatureC = temperatureC,
@@ -565,6 +567,10 @@ class GameSessionActivity : ComponentActivity() {
             while (isActive) {
                 liveMemory = HardwareProfiler.readLiveMemory(this@GameSessionActivity)
                 temperatureC = readBatteryTemperatureC()
+                liveRenderedFps = glRenderer.consumeRenderedFps()
+                if (liveRenderedFps > 0 && shaderWarmup.active) {
+                    completeShaderWarmup("Primer frame Vulkan listo · caché guardada")
+                }
                 sessionElapsedSec += 1L
                 pushCompanionTelemetry()
                 delay(1000L)
@@ -614,11 +620,12 @@ class GameSessionActivity : ComponentActivity() {
             else -> sessionState.lifecycle.name
         }
         val memPct = liveMemory?.usagePercent ?: 35
+        val effectiveFps = maxOf(sessionState.fps, liveRenderedFps)
         companionPresentation?.updateTelemetry(
             CompanionTelemetry(
                 gameTitle = gameTitle,
-                fps = sessionState.fps,
-                gpuPercent = (if (sessionState.fps > 0) (sessionState.fps * 1.4f).toInt() else 18).coerceIn(5, 100),
+                fps = effectiveFps,
+                gpuPercent = (if (effectiveFps > 0) (effectiveFps * 1.4f).toInt() else 18).coerceIn(5, 100),
                 cpuPercent = memPct.coerceIn(10, 100),
                 tempCelsius = temperatureC,
                 sessionTimeFormatted = formatElapsed(sessionElapsedSec),
@@ -667,6 +674,7 @@ private fun GameSessionScreen(
     gameIconPath: String?,
     presetLabel: String,
     sessionState: SessionStateSnapshot,
+    liveFps: Int,
     shaderWarmup: ShaderWarmupProgress,
     liveMemory: LiveMemorySnapshot?,
     temperatureC: Int,
@@ -685,7 +693,7 @@ private fun GameSessionScreen(
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = ComposeColor.Black) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Top screen: pure game output, zero overlays while playing
+            // Top screen: pure game output
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
@@ -698,8 +706,43 @@ private fun GameSessionScreen(
                 },
             )
 
-            // Invisible touch hotspot at top-right corner when playing so touch users can pause anytime
+            // Compact corner FPS counter shown automatically once shader compilation finishes
             if (!showPauseOverlay && !shaderWarmup.active) {
+                val fpsDotColor = when {
+                    liveFps >= 50 -> AegisColors.PsCyan
+                    liveFps >= 25 -> AegisColors.Amber
+                    else -> AegisColors.TextMuted
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AegisColors.BgVoid.copy(alpha = 0.68f))
+                        .border(1.dp, AegisColors.BorderSubtle, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(fpsDotColor),
+                    )
+                    Text(
+                        text = "$liveFps FPS",
+                        style = AegisTypography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                        ),
+                        color = AegisColors.TextPrimary,
+                    )
+                }
+
+                // Invisible touch hotspot at top-right corner when playing so touch users can pause anytime
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -731,7 +774,7 @@ private fun GameSessionScreen(
                     gameTitle = gameTitle,
                     titleId = titleId,
                     presetLabel = presetLabel,
-                    fps = sessionState.fps,
+                    fps = liveFps,
                     liveMemory = liveMemory,
                     temperatureC = temperatureC,
                     lastNotice = lastNotice,

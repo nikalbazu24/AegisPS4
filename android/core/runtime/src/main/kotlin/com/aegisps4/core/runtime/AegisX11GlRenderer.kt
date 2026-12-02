@@ -26,6 +26,8 @@ class AegisX11GlRenderer : GLSurfaceView.Renderer {
     @Volatile
     private var activeWindowId: Int = 0
 
+    private val drawnFrames = java.util.concurrent.atomic.AtomicInteger(0)
+
     private var surfaceWidth: Int = 1
     private var surfaceHeight: Int = 1
     private var programId: Int = 0
@@ -52,6 +54,9 @@ class AegisX11GlRenderer : GLSurfaceView.Renderer {
             activeWindowId = windowId
         }
     }
+
+    /** Returns frames drawn since last call and resets the counter. */
+    fun consumeRenderedFps(): Int = drawnFrames.getAndSet(0)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.027f, 0.043f, 0.078f, 1.0f)
@@ -124,6 +129,7 @@ class AegisX11GlRenderer : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(texHandle, 2, GLES20.GL_FLOAT, false, 16, vertexBuffer)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        drawnFrames.incrementAndGet()
 
         GLES20.glDisableVertexAttribArray(posHandle)
         GLES20.glDisableVertexAttribArray(texHandle)
