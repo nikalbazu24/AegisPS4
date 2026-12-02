@@ -17,9 +17,11 @@ import com.aegisps4.app.ui.screens.SettingsScreen
 import com.aegisps4.app.ui.screens.SidebarDestination
 import com.aegisps4.app.ui.theme.AegisTheme
 import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
+import com.aegisps4.core.runtime.AegisAppSettings
 import com.aegisps4.core.runtime.DeviceHardwareProfile
 import com.aegisps4.core.runtime.FirmwareValidationReport
 import com.aegisps4.core.runtime.GameRuntimeProfile
+import com.aegisps4.core.runtime.GameShaderCacheStatus
 import com.aegisps4.core.runtime.InstalledPs4Game
 import com.aegisps4.core.runtime.InstalledVulkanDriver
 import com.aegisps4.core.runtime.LiveMemorySnapshot
@@ -42,6 +44,8 @@ fun AegisDashboardScreen(
     hardwareProfile: DeviceHardwareProfile?,
     selectedTier: PerformanceTier,
     onSelectTier: (PerformanceTier) -> Unit,
+    appSettings: AegisAppSettings,
+    onUpdateSettings: (AegisAppSettings) -> Unit,
     runtimeStatus: RuntimeStatus?,
     nativeStackStatus: NativeHostStackStatus,
     installedGames: List<InstalledPs4Game>,
@@ -52,6 +56,9 @@ fun AegisDashboardScreen(
     onRemoveGameFolder: (String) -> Unit,
     onRequestAllFilesPermission: () -> Unit,
     gameProfiles: Map<String, GameRuntimeProfile>,
+    shaderCacheStatuses: Map<String, GameShaderCacheStatus>,
+    onClearGameShaderCache: (String) -> Unit,
+    onClearAllShaderCaches: () -> Unit,
     onSaveGameProfile: (GameRuntimeProfile) -> Unit,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
@@ -144,7 +151,9 @@ fun AegisDashboardScreen(
                 GameDetailsScreen(
                     game = current.game,
                     profile = profile,
+                    shaderCacheStatus = shaderCacheStatuses[current.game.titleId],
                     firmwareReport = firmwareReport,
+                    onClearShaderCache = { onClearGameShaderCache(current.game.titleId) },
                     onSaveProfile = onSaveGameProfile,
                     onPlay = onLaunchGame,
                     onBack = { route = AegisRoute.Library },
@@ -158,6 +167,9 @@ fun AegisDashboardScreen(
                     hardwareProfile = hardwareProfile,
                     selectedTier = selectedTier,
                     onSelectTier = onSelectTier,
+                    appSettings = appSettings,
+                    onUpdateSettings = onUpdateSettings,
+                    onClearAllShaderCaches = onClearAllShaderCaches,
                     runtimeStatus = runtimeStatus,
                     nativeStackStatus = nativeStackStatus,
                     defaultGameRoots = defaultGameRoots,

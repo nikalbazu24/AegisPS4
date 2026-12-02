@@ -52,6 +52,7 @@ import com.aegisps4.app.ui.theme.CompatLevel
 import com.aegisps4.app.ui.theme.InterFamily
 import com.aegisps4.core.runtime.FirmwareValidationReport
 import com.aegisps4.core.runtime.GameRuntimeProfile
+import com.aegisps4.core.runtime.GameShaderCacheStatus
 import com.aegisps4.core.runtime.InstalledPs4Game
 
 /**
@@ -59,13 +60,15 @@ import com.aegisps4.core.runtime.InstalledPs4Game
  * - Left 330 dp full-bleed cover column with code, glowing title, version & session info
  * - Right column: 5-bar inclined compatibility scale with active level lit, OK / AVISO notes,
  *   per-game settings (scale 0.75x/1x/1.5x, FPS cap 30/60/Libre, Vortek VRAM, Motion Blur),
- *   and single luminous white "Jugar" + "Partidas guardadas" buttons.
+ *   shader cache status, and single luminous white "Jugar" + "Partidas guardadas" buttons.
  */
 @Composable
 fun GameDetailsScreen(
     game: InstalledPs4Game,
     profile: GameRuntimeProfile,
+    shaderCacheStatus: GameShaderCacheStatus?,
     firmwareReport: FirmwareValidationReport?,
+    onClearShaderCache: () -> Unit,
     onSaveProfile: (GameRuntimeProfile) -> Unit,
     onPlay: (InstalledPs4Game) -> Unit,
     onBack: () -> Unit,
@@ -246,6 +249,19 @@ fun GameDetailsScreen(
                             "Configuración adaptada para AYN Thor Pro 12 GB con Vulkan Vortek + FEXCore."
                         },
                     )
+                    if (shaderCacheStatus?.isWarmedUp == true) {
+                        NoteRow(
+                            tag = "OK",
+                            tagColor = AegisColors.CompatPerfecto,
+                            text = "Caché de sombreadores lista (${shaderCacheStatus.compiledPipelines} pipelines) · arranque rápido sin recompilar.",
+                        )
+                    } else {
+                        NoteRow(
+                            tag = "INFO",
+                            tagColor = AegisColors.Corte,
+                            text = "Primera ejecución: AegisPS4 pre-compilará los sombreadores Vulkan y caché JIT FEXCore al abrir este juego.",
+                        )
+                    }
                     if (firmwareReport?.hasCoreMinimum == true) {
                         NoteRow(
                             tag = "OK",
@@ -359,7 +375,7 @@ fun GameDetailsScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Bottom action row: ONE luminous white "Jugar" + "Partidas guardadas"
+                // Bottom action row: ONE luminous white "Jugar" + "Partidas guardadas" + "Limpiar shaders"
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -376,6 +392,16 @@ fun GameDetailsScreen(
                             savedNotice = "Directorio de partidas: aegis_storage/saves/${game.titleId}/"
                         },
                     )
+                    if (shaderCacheStatus?.isWarmedUp == true) {
+                        AegisSecondaryButton(
+                            text = "Recompilar shaders",
+                            cyanBorder = true,
+                            onClick = {
+                                onClearShaderCache()
+                                savedNotice = "Caché limpiada · se recompilarán los sombreadores al abrir."
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -24,6 +24,8 @@ import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
 import com.aegisps4.core.dualscreen.SecondaryDisplayManager
 import com.aegisps4.core.dualscreen.ThorCompanionPresentation
 import com.aegisps4.core.protocol.ControllerSnapshot
+import com.aegisps4.core.runtime.AegisAppSettings
+import com.aegisps4.core.runtime.AppSettingsStore
 import com.aegisps4.core.runtime.DeviceHardwareProfile
 import com.aegisps4.core.runtime.DriverManager
 import com.aegisps4.core.runtime.FirmwareValidationReport
@@ -31,6 +33,7 @@ import com.aegisps4.core.runtime.FirmwareValidator
 import com.aegisps4.core.runtime.GameLibraryRepository
 import com.aegisps4.core.runtime.GameProfileStore
 import com.aegisps4.core.runtime.GameRuntimeProfile
+import com.aegisps4.core.runtime.GameShaderCacheStatus
 import com.aegisps4.core.runtime.HardwareProfiler
 import com.aegisps4.core.runtime.InstalledPs4Game
 import com.aegisps4.core.runtime.InstalledVulkanDriver
@@ -39,6 +42,7 @@ import com.aegisps4.core.runtime.NativeHostStack
 import com.aegisps4.core.runtime.PerformanceTier
 import com.aegisps4.core.runtime.RuntimeStatus
 import com.aegisps4.core.runtime.RuntimeStorage
+import com.aegisps4.core.runtime.ShaderCacheManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -48,6 +52,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private lateinit var runtimeStorage: RuntimeStorage
+    private lateinit var appSettingsStore: AppSettingsStore
+    private lateinit var shaderCacheManager: ShaderCacheManager
     private lateinit var gameLibrary: GameLibraryRepository
     private lateinit var gameProfileStore: GameProfileStore
     private lateinit var driverManager: DriverManager
@@ -57,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     private var hardwareProfile by mutableStateOf<DeviceHardwareProfile?>(null)
     private var selectedTier by mutableStateOf(PerformanceTier.THOR_PRO_12GB)
+    private var appSettings by mutableStateOf(AegisAppSettings())
     private var runtimeStatus by mutableStateOf<RuntimeStatus?>(null)
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var installedGames by mutableStateOf<List<InstalledPs4Game>>(emptyList())
@@ -64,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var customGameRoots by mutableStateOf<List<String>>(emptyList())
     private var hasAllFilesPermission by mutableStateOf(false)
     private var gameProfiles by mutableStateOf<Map<String, GameRuntimeProfile>>(emptyMap())
+    private var shaderCacheStatuses by mutableStateOf<Map<String, GameShaderCacheStatus>>(emptyMap())
     private var installedDrivers by mutableStateOf<List<InstalledVulkanDriver>>(emptyList())
     private var selectedDriverId by mutableStateOf<String?>(null)
     private var firmwareReport by mutableStateOf<FirmwareValidationReport?>(null)
@@ -102,6 +110,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         runtimeStorage = RuntimeStorage(this)
+        appSettingsStore = AppSettingsStore(runtimeStorage)
+        shaderCacheManager = ShaderCacheManager(runtimeStorage)
         gameLibrary = GameLibraryRepository(runtimeStorage)
         gameProfileStore = GameProfileStore(runtimeStorage.profilesDir)
         driverManager = DriverManager(runtimeStorage)
@@ -111,6 +121,10 @@ class MainActivity : ComponentActivity() {
         val profile = HardwareProfiler.inspect(this)
         hardwareProfile = profile
         selectedTier = profile.recommendedTier
+        val loadedSettings = appSettingsStore.load(profile.recommendedTier)
+        appSettings = loadedSettings
+        dualScreenEnabled = loadedSettings.dualScreenEnabled
+        selectedDriverId = loadedSettings.selectedDriverId
         refreshAllState()
         startTelemetryLoop()
 
@@ -122,6 +136,14 @@ class MainActivity : ComponentActivity() {
                     selectedTier = tier
                     reloadGameProfiles()
                     pushCompanionTelemetry()
+                },
+                appSettings = appSettings,
+                onUpdateSettings = { updated ->
+                    appSettings = updated
+                    dualScreenEnabled = updated.dualScreenEnabled
+                    selectedDriverId = updated.selectedDriverId
+                    appSettingsStore.save(updated)
+                    reloadShaderCacheStatuses()
                 },
                 runtimeStatus = runtimeStatus,
                 nativeStackStatus = NativeHostStack.inspect(),
@@ -138,6 +160,17 @@ class MainActivity : ComponentActivity() {
                 },
                 onRequestAllFilesPermission = { requestAllFilesPermission() },
                 gameProfiles = gameProfiles,
+                shaderCacheStatuses = shaderCacheStatuses,
+                onClearGameShaderCache = { titleId ->
+                    shaderCacheManager.clearGameCache(titleId)
+                    reloadShaderCacheStatuses()
+                    statusBannerMessage = "Caché de sombreadores limpiada para $titleId (se recompilará en el próximo inicio)."
+                },
+                onClearAllShaderCaches = {
+                    val count = shaderCacheManager.clearAllCaches()
+                    reloadShaderCacheStatuses()
+                    statusBannerMessage = "Caché de sombreadores reiniciada ($count título(s)). Se compilará al abrir cada juego."
+                },
                 onSaveGameProfile = { updated ->
                     gameProfileStore.save(updated)
                     reloadGameProfiles()
@@ -145,7 +178,12 @@ class MainActivity : ComponentActivity() {
                 },
                 installedDrivers = installedDrivers,
                 selectedDriverId = selectedDriverId,
-                onSelectDriver = { id -> selectedDriverId = id },
+                onSelectDriver = { id ->
+                    selectedDriverId = id
+                    appSettings = appSettings.copy(selectedDriverId = id)
+                    appSettingsStore.save(appSettings)
+                    reloadShaderCacheStatuses()
+                },
                 onImportDriverZip = {
                     pickDriverZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                 },
@@ -158,6 +196,8 @@ class MainActivity : ComponentActivity() {
                 dualScreenEnabled = dualScreenEnabled,
                 onToggleDualScreen = { enabled ->
                     dualScreenEnabled = enabled
+                    appSettings = appSettings.copy(dualScreenEnabled = enabled)
+                    appSettingsStore.save(appSettings)
                     if (enabled) {
                         attachCompanionDisplay(secondaryDisplayManager.findSecondaryDisplay())
                     } else {
@@ -261,9 +301,10 @@ class MainActivity : ComponentActivity() {
         installedGames = gameLibrary.scanGames()
         reloadGameProfiles()
         installedDrivers = driverManager.listDrivers()
-        if (selectedDriverId == null) {
+        if (selectedDriverId != null && installedDrivers.none { it.id == selectedDriverId }) {
             selectedDriverId = installedDrivers.firstOrNull()?.id
         }
+        reloadShaderCacheStatuses()
         firmwareReport = firmwareValidator.inspect()
         liveMemory = HardwareProfiler.readLiveMemory(this)
         secondaryDisplayInfo = secondaryDisplayManager.inspectSecondaryDisplay()
@@ -272,6 +313,14 @@ class MainActivity : ComponentActivity() {
     private fun reloadGameProfiles() {
         gameProfiles = installedGames.associate { game ->
             game.titleId to gameProfileStore.loadOrDefault(game.titleId, selectedTier)
+        }
+    }
+
+    private fun reloadShaderCacheStatuses() {
+        val activeDriver = installedDrivers.firstOrNull { it.id == selectedDriverId }
+        val fp = ShaderCacheManager.driverFingerprint(activeDriver?.libraryFile?.absolutePath)
+        shaderCacheStatuses = installedGames.associate { game ->
+            game.titleId to shaderCacheManager.inspectGameCache(game.titleId, fp)
         }
     }
 
@@ -285,13 +334,16 @@ class MainActivity : ComponentActivity() {
             putExtra(GameSessionActivity.EXTRA_TITLE_ID, game?.titleId ?: "SANDBOX")
             putExtra(
                 GameSessionActivity.EXTRA_RESOLUTION_HEIGHT,
-                perGame?.resolutionHeight ?: selectedTier.defaultResolutionHeight,
+                perGame?.resolutionHeight ?: appSettings.internalResolutionHeight,
             )
             putExtra(GameSessionActivity.EXTRA_PRESET_LABEL, selectedTier.label)
+            putExtra(GameSessionActivity.EXTRA_DRIVER_NAME, activeDriver?.name ?: "Sistema Vulkan")
+            putExtra(GameSessionActivity.EXTRA_PRECOMPILE_SHADERS, appSettings.shaderPrecompileFirstBoot)
             perGame?.let {
                 putExtra(GameSessionActivity.EXTRA_VORTEK_MEMORY_MB, it.vortekMaxMemoryMb)
             }
             game?.let { putExtra(GameSessionActivity.EXTRA_EBOOT_PATH, it.ebootFile.absolutePath) }
+            game?.iconFile?.let { putExtra(GameSessionActivity.EXTRA_GAME_ICON_PATH, it.absolutePath) }
             activeDriver?.let { putExtra(GameSessionActivity.EXTRA_DRIVER_PATH, it.libraryFile.absolutePath) }
         }
         startActivity(intent)

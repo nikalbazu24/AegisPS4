@@ -7,9 +7,11 @@ import java.io.File
 
 data class LaunchConfiguration(
     val gameExecutable: File,
+    val titleId: String = "UNKNOWN",
     val resolutionHeight: Int = 540,
     val customDriverPath: File? = null,
     val patchSessionFile: File? = null,
+    val enablePipelineWarmup: Boolean = true,
     val enableVortekDebug: Boolean = false,
 )
 
@@ -21,12 +23,23 @@ data class PreparedLaunchCommand(
 
 /**
  * Constructs the exact proot-free ProcessBuilder invocation for `shadps4-arm64`
- * via Android's executable `nativeLibraryDir/libaegis_host_loader.so` (`ld-linux-aarch64.so.1`).
+ * via Android's executable `nativeLibraryDir/libaegis_host_loader.so` (`ld-linux-aarch64.so.1`),
+ * configuring persistent Vulkan pipeline/shader caches and FEXCore JIT code caches per title.
  */
 class AegisProcessLauncher(private val storage: RuntimeStorage) {
 
     fun buildCommand(config: LaunchConfiguration): PreparedLaunchCommand {
         storage.ensureDirectories()
+
+        val shaderManager = ShaderCacheManager(storage)
+        val (shaderCacheDir, fexCacheDir) = shaderManager.ensureGameCacheDirs(config.titleId)
+
+        val xdgDataDir = File(storage.storageRoot, "xdg/data").apply { mkdirs() }
+        val xdgConfigDir = File(storage.storageRoot, "xdg/config").apply { mkdirs() }
+        val xdgCacheDir = File(storage.storageRoot, "xdg/cache").apply { mkdirs() }
+
+        // Ensure shadPS4 enables persistent pipeline/shader caching on disk
+        ensureShadPs4CacheConfig(xdgDataDir, config)
 
         val hostDir = File(storage.rootfsDir, "host")
         val hostLibDir = File(hostDir, "lib")
@@ -56,16 +69,24 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
 
         val env = linkedMapOf(
             "HOME" to storage.storageRoot.absolutePath,
-            "XDG_DATA_HOME" to File(storage.storageRoot, "xdg/data").absolutePath,
-            "XDG_CONFIG_HOME" to File(storage.storageRoot, "xdg/config").absolutePath,
-            "XDG_CACHE_HOME" to File(storage.storageRoot, "xdg/cache").absolutePath,
+            "XDG_DATA_HOME" to xdgDataDir.absolutePath,
+            "XDG_CONFIG_HOME" to xdgConfigDir.absolutePath,
+            "XDG_CACHE_HOME" to xdgCacheDir.absolutePath,
             "DISPLAY" to ":0",
             "BACHATA_ALSA_SOCKET" to storage.alsaSocketFile.absolutePath,
             "BACHATA_VORTEK_SOCKET" to storage.vortekSocketFile.absolutePath,
             "BACHATA_VORTEK_LOG_LEVEL" to if (config.enableVortekDebug) "2" else "1",
             "VK_ICD_FILENAMES" to storage.vortekIcdJson.absolutePath,
             "AEGIS_TARGET_HEIGHT" to config.resolutionHeight.toString(),
+            "AEGIS_SHADER_CACHE_DIR" to shaderCacheDir.absolutePath,
+            "FEX_CACHE_DIR" to fexCacheDir.absolutePath,
+            "MESA_SHADER_CACHE_DIR" to shaderCacheDir.absolutePath,
+            "MESA_SHADER_CACHE_MAX_SIZE" to "2G",
         )
+
+        if (config.enablePipelineWarmup) {
+            env["AEGIS_ENABLE_PIPELINE_WARMUP"] = "1"
+        }
 
         config.customDriverPath?.let { driver ->
             env["AEGIS_CUSTOM_VULKAN_DRIVER"] = driver.absolutePath
@@ -76,6 +97,29 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
             environment = env,
             workingDirectory = storage.storageRoot,
         )
+    }
+
+    private fun ensureShadPs4CacheConfig(xdgDataDir: File, config: LaunchConfiguration) {
+        val userDir = File(xdgDataDir, "shadPS4").apply { mkdirs() }
+        val configFile = File(userDir, "config.toml")
+        if (!configFile.exists()) {
+            val width16x9 = (config.resolutionHeight * 16) / 9
+            configFile.writeText(
+                """
+                [GPU]
+                screenWidth = $width16x9
+                screenHeight = ${config.resolutionHeight}
+                isPipelineCacheEnabled = true
+                isPipelineCacheArchived = true
+                isShaderCacheEnabled = true
+                isNullGpu = false
+
+                [Vulkan]
+                pipelineCacheEnabled = true
+                pipelineCacheArchive = true
+                """.trimIndent() + "\n",
+            )
+        }
     }
 
     fun launch(config: LaunchConfiguration): Process {

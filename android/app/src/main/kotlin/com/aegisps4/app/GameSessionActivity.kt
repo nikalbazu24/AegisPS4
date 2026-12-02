@@ -5,6 +5,7 @@ package com.aegisps4.app
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.os.BatteryManager
 import android.os.Bundle
 import android.view.Display
@@ -13,6 +14,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -43,12 +46,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import com.aegisps4.app.ui.components.AegisIconKind
+import com.aegisps4.app.ui.components.AegisLoadingSlashes
+import com.aegisps4.app.ui.components.AegisProceduralCover
+import com.aegisps4.app.ui.components.AegisSecondaryButton
 import com.aegisps4.app.ui.components.AegisSlash
 import com.aegisps4.app.ui.components.AegisStrokeIcon
 import com.aegisps4.app.ui.components.AegisTelemetrySlashBar
@@ -70,10 +78,13 @@ import com.aegisps4.core.runtime.HardwareProfiler
 import com.aegisps4.core.runtime.LaunchConfiguration
 import com.aegisps4.core.runtime.LiveMemorySnapshot
 import com.aegisps4.core.runtime.RuntimeStorage
+import com.aegisps4.core.runtime.ShaderCacheManager
+import com.aegisps4.core.runtime.ShaderWarmupProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -89,13 +100,17 @@ class GameSessionActivity : ComponentActivity() {
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_TITLE_ID = "extra_title_id"
         const val EXTRA_EBOOT_PATH = "extra_eboot_path"
+        const val EXTRA_GAME_ICON_PATH = "extra_game_icon_path"
         const val EXTRA_RESOLUTION_HEIGHT = "extra_resolution_height"
         const val EXTRA_PRESET_LABEL = "extra_preset_label"
         const val EXTRA_DRIVER_PATH = "extra_driver_path"
+        const val EXTRA_DRIVER_NAME = "extra_driver_name"
         const val EXTRA_VORTEK_MEMORY_MB = "extra_vortek_memory_mb"
+        const val EXTRA_PRECOMPILE_SHADERS = "extra_precompile_shaders"
     }
 
     private lateinit var storage: RuntimeStorage
+    private lateinit var shaderCacheManager: ShaderCacheManager
     private lateinit var logExporter: com.aegisps4.core.runtime.SessionLogExporter
     private lateinit var secondaryDisplayManager: SecondaryDisplayManager
     private lateinit var sessionCoordinator: SessionCoordinator
@@ -110,11 +125,18 @@ class GameSessionActivity : ComponentActivity() {
 
     private var gameTitle by mutableStateOf("AegisPS4 Sandbox")
     private var titleId by mutableStateOf("SANDBOX")
+    private var gameIconPath by mutableStateOf<String?>(null)
     private var presetLabel by mutableStateOf("Thor Pro 12 GB")
     private var activeTier: com.aegisps4.core.runtime.PerformanceTier =
         com.aegisps4.core.runtime.PerformanceTier.THOR_PRO_12GB
     private var activeDriverPath: String? = null
+    private var activeDriverName: String = "Sistema Vulkan"
+    private var activeDriverFingerprint: String = "system-vulkan-default"
+    private var scannedShaderAssetsCount: Int = 0
+    private var observedCompiledPipelines: Int = 0
+    private var warmupMarkedComplete: Boolean = false
     private var sessionState by mutableStateOf(SessionStateSnapshot())
+    private var shaderWarmup by mutableStateOf(ShaderWarmupProgress())
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var temperatureC by mutableIntStateOf(42)
     private var sessionElapsedSec by mutableLongStateOf(0L)
@@ -127,11 +149,13 @@ class GameSessionActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         storage = RuntimeStorage(this)
+        shaderCacheManager = ShaderCacheManager(storage)
         logExporter = com.aegisps4.core.runtime.SessionLogExporter(storage)
         secondaryDisplayManager = SecondaryDisplayManager(this)
 
         gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "AegisPS4 Sandbox"
         titleId = intent.getStringExtra(EXTRA_TITLE_ID) ?: "SANDBOX"
+        gameIconPath = intent.getStringExtra(EXTRA_GAME_ICON_PATH)
         presetLabel = intent.getStringExtra(EXTRA_PRESET_LABEL) ?: "Thor Pro 12 GB"
         activeTier = com.aegisps4.core.runtime.PerformanceTier.entries
             .firstOrNull { it.label == presetLabel }
@@ -139,12 +163,20 @@ class GameSessionActivity : ComponentActivity() {
         val resolutionHeight = intent.getIntExtra(EXTRA_RESOLUTION_HEIGHT, 540)
         val ebootPath = intent.getStringExtra(EXTRA_EBOOT_PATH)
         val driverPath = intent.getStringExtra(EXTRA_DRIVER_PATH)
+        val precompileShaders = intent.getBooleanExtra(EXTRA_PRECOMPILE_SHADERS, true)
         activeDriverPath = driverPath
+        activeDriverName = intent.getStringExtra(EXTRA_DRIVER_NAME) ?: "Sistema Vulkan"
+        activeDriverFingerprint = ShaderCacheManager.driverFingerprint(driverPath)
 
         sessionCoordinator = SessionCoordinator(
             onStateChanged = { next ->
                 runOnUiThread {
                     sessionState = next
+                    if (shaderWarmup.active &&
+                        (next.fps > 0 || next.lifecycle == SessionLifecycleState.RUNNING)
+                    ) {
+                        completeShaderWarmup("Primer frame Vulkan listo · caché guardada")
+                    }
                     pushCompanionTelemetry()
                 }
             },
@@ -157,6 +189,7 @@ class GameSessionActivity : ComponentActivity() {
                 ebootFile = File(ebootPath),
                 resolutionHeight = resolutionHeight,
                 customDriver = driverPath?.let { File(it) },
+                precompileShaders = precompileShaders,
             )
         } else {
             // In sandbox mode, show pause overlay initially so user can inspect telemetry immediately
@@ -171,14 +204,19 @@ class GameSessionActivity : ComponentActivity() {
                 GameSessionScreen(
                     gameTitle = gameTitle,
                     titleId = titleId,
+                    gameIconPath = gameIconPath,
                     presetLabel = presetLabel,
                     sessionState = sessionState,
+                    shaderWarmup = shaderWarmup,
                     liveMemory = liveMemory,
                     temperatureC = temperatureC,
                     lastNotice = lastNotice,
                     showPauseOverlay = showPauseOverlay,
                     glRenderer = glRenderer,
                     onGlSurfaceReady = { view -> glSurfaceView = view },
+                    onDismissWarmupToBackground = {
+                        completeShaderWarmup("Compilación continúa en segundo plano")
+                    },
                     onTogglePause = { showPauseOverlay = !showPauseOverlay },
                     onSaveState = { triggerQuickAction("Guardar estado") },
                     onLoadState = { triggerQuickAction("Cargar estado") },
@@ -280,10 +318,31 @@ class GameSessionActivity : ComponentActivity() {
         sessionCoordinator.sendControllerSnapshot(snapshot)
     }
 
+    private fun completeShaderWarmup(notice: String) {
+        if (!warmupMarkedComplete && titleId != "SANDBOX") {
+            warmupMarkedComplete = true
+            val compiled = observedCompiledPipelines.coerceAtLeast(scannedShaderAssetsCount)
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    shaderCacheManager.markWarmedUp(
+                        titleId = titleId,
+                        driverFingerprint = activeDriverFingerprint,
+                        compiledPipelines = compiled,
+                        scannedShaderAssets = scannedShaderAssetsCount,
+                    )
+                }
+            }
+        }
+        shaderWarmup = shaderWarmup.copy(active = false, fraction = 1f)
+        lastNotice = notice
+        pushCompanionTelemetry()
+    }
+
     private fun startCoreSession(
         ebootFile: File,
         resolutionHeight: Int,
         customDriver: File?,
+        precompileShaders: Boolean,
     ) {
         val status = storage.inspectStatus()
         if (!status.isReadyToLaunch) {
@@ -293,57 +352,168 @@ class GameSessionActivity : ComponentActivity() {
             return
         }
 
-        val width16x9 = (resolutionHeight * 16) / 9
-        val services = com.aegisps4.core.runtime.AegisHostServices(
-            context = this,
-            storage = storage,
-            width = width16x9,
-            height = resolutionHeight,
-            tier = activeTier,
-            customVulkanDriver = customDriver,
-            onWindowContentUpdated = { windowId ->
-                glRenderer.setActiveWindow(windowId)
-                glSurfaceView?.requestRender()
-            },
-        )
-        hostServices = services
-        services.start().onFailure { err ->
-            appendLog("Host X11/ALSA/Vortek no disponible aún: ${err.message}")
-            lastNotice = "Host X11/Vortek: ${err.message}"
-            showPauseOverlay = true
-            return
+        val cacheStatus = shaderCacheManager.inspectGameCache(titleId, activeDriverFingerprint)
+        val shouldRunFirstTimeOverlay = precompileShaders && !cacheStatus.isWarmedUp
+
+        if (shouldRunFirstTimeOverlay) {
+            shaderWarmup = ShaderWarmupProgress(
+                active = true,
+                stageTitle = "1/3 · Analizando módulos y sombreadores",
+                detailLine = "Preparando caché Vulkan y caché JIT FEXCore para $titleId...",
+                compiledCount = 0,
+                totalCount = 0,
+                fraction = 0.08f,
+                driverLabel = activeDriverName,
+                isFirstTimeBuild = true,
+            )
+            lastNotice = "Compilando sombreadores (1ª ejecución) · $activeDriverName"
+            pushCompanionTelemetry()
+        } else if (cacheStatus.isWarmedUp) {
+            lastNotice = "Caché de sombreadores lista (${cacheStatus.compiledPipelines} pipelines) · arranque rápido"
+            appendLog("Caché caliente detectada para $titleId (${cacheStatus.compiledPipelines} pipelines).")
+            pushCompanionTelemetry()
         }
-        glRenderer.attachXServer(services.activeXServer)
-        glSurfaceView?.requestRender()
-        appendLog("Servicios activos: X11 (:0), SysVSHM, ALSA y Vortek (${width16x9}x${resolutionHeight}).")
 
-        val ipcServer = AegisUnixServerSocket(storage.controlSocketFile, sessionCoordinator)
-        unixSocketServer = ipcServer
-        ipcServer.start().onFailure { err ->
-            appendLog("IPC socket pendiente: ${err.message}")
-            return
-        }
-        appendLog("Socket BACHATA/1 escuchando en ${storage.controlSocketFile.absolutePath}")
-
-        val launcher = AegisProcessLauncher(storage)
-        val config = LaunchConfiguration(
-            gameExecutable = ebootFile,
-            resolutionHeight = resolutionHeight,
-            customDriverPath = customDriver,
-        )
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                val process = launcher.launch(config)
-                emulatorProcess = process
-                appendLog("shadps4-arm64 iniciado.")
-                process.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line -> appendLog(line) }
+        lifecycleScope.launch {
+            if (shouldRunFirstTimeOverlay) {
+                val scanned = withContext(Dispatchers.IO) {
+                    shaderCacheManager.ensureGameCacheDirs(titleId)
+                    ebootFile.parentFile?.let { shaderCacheManager.scanGameShaderAssets(it) } ?: 0
                 }
-                val code = process.waitFor()
-                appendLog("shadps4-arm64 finalizó con código $code")
-            }.onFailure { err ->
-                appendLog("Error lanzando shadps4-arm64: ${err.message}")
+                scannedShaderAssetsCount = scanned
+                shaderWarmup = shaderWarmup.copy(
+                    stageTitle = "2/3 · Pre-compilando pipelines Vulkan + FEXCore",
+                    detailLine = if (scanned > 0) {
+                        "$scanned módulos/sombreadores detectados · iniciando compilador..."
+                    } else {
+                        "Inicializando caché de pipelines Vulkan y JIT ARM64..."
+                    },
+                    totalCount = scanned.coerceAtLeast(1),
+                    fraction = 0.24f,
+                )
+                pushCompanionTelemetry()
+            }
+
+            val width16x9 = (resolutionHeight * 16) / 9
+            val services = com.aegisps4.core.runtime.AegisHostServices(
+                context = this@GameSessionActivity,
+                storage = storage,
+                width = width16x9,
+                height = resolutionHeight,
+                tier = activeTier,
+                customVulkanDriver = customDriver,
+                onWindowContentUpdated = { windowId ->
+                    glRenderer.setActiveWindow(windowId)
+                    glSurfaceView?.requestRender()
+                    if (shaderWarmup.active) {
+                        runOnUiThread {
+                            completeShaderWarmup("Sombreadores listos · caché guardada en disco")
+                        }
+                    }
+                },
+            )
+            hostServices = services
+            services.start().onFailure { err ->
+                appendLog("Host X11/ALSA/Vortek no disponible aún: ${err.message}")
+                lastNotice = "Host X11/Vortek: ${err.message}"
+                shaderWarmup = shaderWarmup.copy(active = false)
+                showPauseOverlay = true
+                return@launch
+            }
+            glRenderer.attachXServer(services.activeXServer)
+            glSurfaceView?.requestRender()
+            appendLog("Servicios activos: X11 (:0), SysVSHM, ALSA y Vortek (${width16x9}x${resolutionHeight}).")
+
+            if (shaderWarmup.active) {
+                shaderWarmup = shaderWarmup.copy(
+                    detailLine = "Vortek Vulkan + X11 listos · arrancando AegisPS4-Core...",
+                    fraction = 0.42f,
+                )
+            }
+
+            val ipcServer = AegisUnixServerSocket(storage.controlSocketFile, sessionCoordinator)
+            unixSocketServer = ipcServer
+            ipcServer.start().onFailure { err ->
+                appendLog("IPC socket pendiente: ${err.message}")
+                shaderWarmup = shaderWarmup.copy(active = false)
+                return@launch
+            }
+            appendLog("Socket BACHATA/1 escuchando en ${storage.controlSocketFile.absolutePath}")
+
+            val launcher = AegisProcessLauncher(storage)
+            val config = LaunchConfiguration(
+                gameExecutable = ebootFile,
+                titleId = titleId,
+                resolutionHeight = resolutionHeight,
+                customDriverPath = customDriver,
+                enablePipelineWarmup = precompileShaders,
+            )
+
+            launch(Dispatchers.IO) {
+                runCatching {
+                    val process = launcher.launch(config)
+                    emulatorProcess = process
+                    appendLog("shadps4-arm64 iniciado (caché Vulkan + FEXCore activas).")
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            appendLog(line)
+                            val shaderEv = ShaderCacheManager.parseShaderLogLine(line)
+                            if (shaderEv != null) {
+                                runOnUiThread {
+                                    if (shaderEv.compiled > 0) {
+                                        observedCompiledPipelines = maxOf(observedCompiledPipelines, shaderEv.compiled)
+                                    }
+                                    if (shaderWarmup.active) {
+                                        val total = if (shaderEv.total > 0) {
+                                            shaderEv.total
+                                        } else {
+                                            maxOf(shaderWarmup.totalCount, observedCompiledPipelines.coerceAtLeast(1))
+                                        }
+                                        val compiled = if (shaderEv.compiled >= 0) {
+                                            shaderEv.compiled
+                                        } else {
+                                            (shaderWarmup.compiledCount + 1).coerceAtMost(total)
+                                        }
+                                        val frac = (0.42f + 0.54f * (compiled.toFloat() / total.coerceAtLeast(1)))
+                                            .coerceIn(0.42f, 0.96f)
+                                        shaderWarmup = shaderWarmup.copy(
+                                            stageTitle = if (shaderEv.completed) {
+                                                "3/3 · Guardando caché de sombreadores"
+                                            } else {
+                                                "2/3 · Pre-compilando pipelines Vulkan + FEXCore"
+                                            },
+                                            detailLine = shaderEv.detail,
+                                            compiledCount = compiled,
+                                            totalCount = total,
+                                            fraction = if (shaderEv.completed) 0.98f else frac,
+                                        )
+                                        lastNotice = shaderEv.detail
+                                        pushCompanionTelemetry()
+                                        if (shaderEv.completed) {
+                                            completeShaderWarmup("Caché de sombreadores compilada ($compiled pipelines)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val code = process.waitFor()
+                    appendLog("shadps4-arm64 finalizó con código $code")
+                    runOnUiThread {
+                        if (shaderWarmup.active) {
+                            shaderWarmup = shaderWarmup.copy(active = false)
+                            lastNotice = "El proceso finalizó (código $code) · revisa o exporta el log"
+                            showPauseOverlay = true
+                        }
+                    }
+                }.onFailure { err ->
+                    appendLog("Error lanzando shadps4-arm64: ${err.message}")
+                    runOnUiThread {
+                        shaderWarmup = shaderWarmup.copy(active = false)
+                        lastNotice = "Error iniciando core: ${err.message}"
+                        showPauseOverlay = true
+                    }
+                }
             }
         }
     }
@@ -447,14 +617,17 @@ private fun formatElapsed(totalSeconds: Long): String {
 private fun GameSessionScreen(
     gameTitle: String,
     titleId: String,
+    gameIconPath: String?,
     presetLabel: String,
     sessionState: SessionStateSnapshot,
+    shaderWarmup: ShaderWarmupProgress,
     liveMemory: LiveMemorySnapshot?,
     temperatureC: Int,
     lastNotice: String,
     showPauseOverlay: Boolean,
     glRenderer: com.aegisps4.core.runtime.AegisX11GlRenderer,
     onGlSurfaceReady: (android.opengl.GLSurfaceView) -> Unit,
+    onDismissWarmupToBackground: () -> Unit,
     onTogglePause: () -> Unit,
     onSaveState: () -> Unit,
     onLoadState: () -> Unit,
@@ -478,7 +651,7 @@ private fun GameSessionScreen(
             )
 
             // Invisible touch hotspot at top-right corner when playing so touch users can pause anytime
-            if (!showPauseOverlay) {
+            if (!showPauseOverlay && !shaderWarmup.active) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -489,6 +662,18 @@ private fun GameSessionScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = onTogglePause,
                         ),
+                )
+            }
+
+            // First-launch Shader Pre-Compilation & Cache Warmup Overlay (Peanuts Native / PS4 style)
+            if (shaderWarmup.active && !showPauseOverlay) {
+                ShaderWarmupOverlay(
+                    gameTitle = gameTitle,
+                    titleId = titleId,
+                    gameIconPath = gameIconPath,
+                    progress = shaderWarmup,
+                    onContinueInBackground = onDismissWarmupToBackground,
+                    onOpenPause = onTogglePause,
                 )
             }
 
@@ -509,6 +694,132 @@ private fun GameSessionScreen(
                     onExportLogs = onExportLogs,
                     onExit = onExitSession,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShaderWarmupOverlay(
+    gameTitle: String,
+    titleId: String,
+    gameIconPath: String?,
+    progress: ShaderWarmupProgress,
+    onContinueInBackground: () -> Unit,
+    onOpenPause: () -> Unit,
+) {
+    val coverBitmap = remember(gameIconPath) {
+        gameIconPath?.let { path ->
+            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    val percent = (progress.fraction * 100f).toInt().coerceIn(0, 100)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AegisColors.Abismo.copy(alpha = 0.94f))
+            .padding(horizontal = 36.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(AegisColors.Marino.copy(alpha = 0.94f))
+                .border(1.dp, AegisColors.Linea, RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            // Left: game artwork
+            Box(
+                modifier = Modifier
+                    .size(164.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, AegisColors.Linea, RoundedCornerShape(16.dp)),
+            ) {
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap,
+                        contentDescription = gameTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    AegisProceduralCover(
+                        title = gameTitle,
+                        titleId = titleId,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            // Right: real-time shader/pipeline compilation telemetry
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AegisLoadingSlashes(barWidth = 4.dp, barHeight = 14.dp)
+                    Text(
+                        text = "PRIMERA EJECUCIÓN · COMPILACIÓN DE SOMBREADORES",
+                        style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Corte),
+                    )
+                }
+
+                Text(
+                    text = gameTitle,
+                    style = AegisTextStyles.HeroTitle.copy(fontSize = 26.sp, lineHeight = 30.sp),
+                    maxLines = 2,
+                )
+
+                Text(
+                    text = progress.stageTitle,
+                    fontFamily = InterFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    color = AegisColors.Blanco,
+                )
+
+                val countLabel = if (progress.totalCount > 0) {
+                    "$percent% · ${progress.compiledCount}/${progress.totalCount} PIPELINES"
+                } else {
+                    "$percent% · ${progress.driverLabel.uppercase()}"
+                }
+
+                AegisTelemetrySlashBar(
+                    label = "Caché Vulkan + JIT FEXCore",
+                    valueText = countLabel,
+                    fraction = progress.fraction,
+                    color = AegisColors.Corte,
+                )
+
+                Text(
+                    text = progress.detailLine,
+                    style = AegisTextStyles.MonoData,
+                    maxLines = 2,
+                )
+
+                Text(
+                    text = "Esto solo ocurre la primera vez (o al cambiar de driver GPU) para reducir tirones durante el juego y los cambios de escena.",
+                    style = AegisTextStyles.Body.copy(fontSize = 12.sp, color = AegisColors.Acero),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AegisSecondaryButton(
+                        text = "Continuar en segundo plano",
+                        cyanBorder = true,
+                        onClick = onContinueInBackground,
+                    )
+                    AegisSecondaryButton(
+                        text = "Menú / Logs",
+                        onClick = onOpenPause,
+                    )
+                }
             }
         }
     }

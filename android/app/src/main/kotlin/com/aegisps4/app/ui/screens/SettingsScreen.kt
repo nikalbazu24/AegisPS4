@@ -50,6 +50,8 @@ import com.aegisps4.app.ui.theme.AegisScreenBackground
 import com.aegisps4.app.ui.theme.AegisTextStyles
 import com.aegisps4.app.ui.theme.InterFamily
 import com.aegisps4.core.dualscreen.SecondaryDisplayInfo
+import com.aegisps4.core.runtime.AegisAppSettings
+import com.aegisps4.core.runtime.AppSettingsStore
 import com.aegisps4.core.runtime.DeviceHardwareProfile
 import com.aegisps4.core.runtime.FirmwareValidationReport
 import com.aegisps4.core.runtime.InstalledVulkanDriver
@@ -71,7 +73,7 @@ enum class SettingsCategory(val title: String, val icon: AegisIconKind) {
  * Screen 5 — Ajustes (Settings):
  * - 76 dp sidebar rail + 280 dp category list (Gráficos, CPU, Sonido, Controles, Archivos, Doble pantalla)
  * - Active category has Panel background + 50° cyan slash
- * - Full wiring to GPU drivers, PerformanceTier, Runtime extraction, .sprx firmware, and AYN Thor dual screen.
+ * - Full persistent wiring to GPU drivers, shader pre-compilation, PerformanceTier, Runtime extraction, .sprx firmware, and AYN Thor dual screen.
  */
 @Composable
 fun SettingsScreen(
@@ -80,6 +82,9 @@ fun SettingsScreen(
     hardwareProfile: DeviceHardwareProfile?,
     selectedTier: PerformanceTier,
     onSelectTier: (PerformanceTier) -> Unit,
+    appSettings: AegisAppSettings,
+    onUpdateSettings: (AegisAppSettings) -> Unit,
+    onClearAllShaderCaches: () -> Unit,
     runtimeStatus: RuntimeStatus?,
     nativeStackStatus: NativeHostStackStatus,
     defaultGameRoots: List<String>,
@@ -107,11 +112,6 @@ fun SettingsScreen(
     onNavigateSidebar: (SidebarDestination) -> Unit,
 ) {
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
-    var vsyncEnabled by remember { mutableStateOf(true) }
-    var bgShaderCompile by remember { mutableStateOf(true) }
-    var internalScaleIdx by remember { mutableIntStateOf(1) } // 0=480p, 1=540p, 2=720p
-    var lowLatencyAudio by remember { mutableStateOf(true) }
-    var audioBackendIdx by remember { mutableIntStateOf(0) }
     var localFeedback by remember { mutableStateOf<String?>(null) }
 
     AegisScreenBackground {
@@ -263,28 +263,53 @@ fun SettingsScreen(
                                 subtitle = "Escala base para títulos sin perfil propio",
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("0,75× (480p)", "1× (540p)", "1,5× (720p)").forEachIndexed { idx, label ->
+                                    listOf(480 to "0,75× (480p)", 540 to "1× (540p)", 720 to "1,5× (720p)").forEach { (resH, label) ->
                                         AegisPillChip(
                                             text = label,
-                                            selected = internalScaleIdx == idx,
-                                            onClick = { internalScaleIdx = idx },
+                                            selected = appSettings.internalResolutionHeight == resH,
+                                            onClick = {
+                                                onUpdateSettings(appSettings.copy(internalResolutionHeight = resH))
+                                                localFeedback = "Resolución base guardada: ${resH}p"
+                                            },
                                         )
                                     }
                                 }
                             }
 
                             SettingsRowControl(
+                                title = "Pre-compilar sombreadores al primer inicio",
+                                subtitle = "Genera la caché Vulkan + JIT FEXCore la 1ª vez que abres un juego para evitar tirones y pausas al cambiar de escena",
+                            ) {
+                                AegisToggleSwitch(
+                                    checked = appSettings.shaderPrecompileFirstBoot,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateSettings(appSettings.copy(shaderPrecompileFirstBoot = enabled))
+                                    },
+                                )
+                            }
+
+                            SettingsRowControl(
                                 title = "Sincronía vertical (V-Sync)",
                                 subtitle = "Evita rasgado de imagen en pantalla AMOLED 120 Hz",
                             ) {
-                                AegisToggleSwitch(checked = vsyncEnabled, onCheckedChange = { vsyncEnabled = it })
+                                AegisToggleSwitch(
+                                    checked = appSettings.vsyncEnabled,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateSettings(appSettings.copy(vsyncEnabled = enabled))
+                                    },
+                                )
                             }
 
                             SettingsRowControl(
                                 title = "Compilar sombreadores en segundo plano",
                                 subtitle = "Reduce tirones durante el juego en Adreno 740",
                             ) {
-                                AegisToggleSwitch(checked = bgShaderCompile, onCheckedChange = { bgShaderCompile = it })
+                                AegisToggleSwitch(
+                                    checked = appSettings.backgroundShaderCompile,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateSettings(appSettings.copy(backgroundShaderCompile = enabled))
+                                    },
+                                )
                             }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -292,16 +317,18 @@ fun SettingsScreen(
                                     text = "Recompilar sombreadores",
                                     cyanBorder = true,
                                     onClick = {
-                                        localFeedback = "Caché de sombreadores marcada para recompilación en el próximo inicio."
+                                        onClearAllShaderCaches()
+                                        localFeedback = "Caché de sombreadores limpiada. Se recompilará automáticamente al abrir cada juego."
                                     },
                                 )
                                 AegisSecondaryButton(
                                     text = "Valores recomendados",
                                     onClick = {
-                                        internalScaleIdx = 1
-                                        vsyncEnabled = true
-                                        bgShaderCompile = true
-                                        localFeedback = "Valores recomendados restaurados para AYN Thor Pro."
+                                        onUpdateSettings(
+                                            AppSettingsStore.recommendedFor(selectedTier)
+                                                .copy(selectedDriverId = selectedDriverId),
+                                        )
+                                        localFeedback = "Valores recomendados guardados para ${selectedTier.label}."
                                     },
                                 )
                             }
@@ -371,8 +398,10 @@ fun SettingsScreen(
                                     listOf("Bachata PCM", "OpenAL Soft", "SDL3").forEachIndexed { idx, name ->
                                         AegisPillChip(
                                             text = name,
-                                            selected = audioBackendIdx == idx,
-                                            onClick = { audioBackendIdx = idx },
+                                            selected = appSettings.audioBackendIndex == idx,
+                                            onClick = {
+                                                onUpdateSettings(appSettings.copy(audioBackendIndex = idx))
+                                            },
                                         )
                                     }
                                 }
@@ -381,7 +410,12 @@ fun SettingsScreen(
                                 title = "Modo baja latencia (48 kHz estéreo)",
                                 subtitle = "Ideal para altavoces integrados y auriculares Bluetooth aptX",
                             ) {
-                                AegisToggleSwitch(checked = lowLatencyAudio, onCheckedChange = { lowLatencyAudio = it })
+                                AegisToggleSwitch(
+                                    checked = appSettings.lowLatencyAudio,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateSettings(appSettings.copy(lowLatencyAudio = enabled))
+                                    },
+                                )
                             }
                         }
                     }

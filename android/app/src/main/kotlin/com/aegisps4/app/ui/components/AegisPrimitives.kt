@@ -492,7 +492,7 @@ fun AegisToggleSwitch(
 }
 
 /**
- * Text logo: "Aegis" in Blanco + "PS4" in Corte (#7DE8FA), Rubik 800.
+ * Text logo: "Aegis" in crisp silver-white SemiBold + "PS4" in Lightbar Cyan Light/Medium.
  */
 @Composable
 fun AegisWordmark(
@@ -501,17 +501,17 @@ fun AegisWordmark(
 ) {
     Text(
         text = buildAnnotatedString {
-            withStyle(SpanStyle(color = AegisColors.Blanco)) { append("Aegis") }
-            withStyle(SpanStyle(color = AegisColors.Corte)) { append("PS4") }
+            withStyle(SpanStyle(color = AegisColors.Blanco, fontWeight = FontWeight.SemiBold)) { append("Aegis") }
+            withStyle(SpanStyle(color = AegisColors.Corte, fontWeight = FontWeight.Light)) { append("PS4") }
         },
         style = TextStyle(
-            fontFamily = RubikFamily,
-            fontWeight = FontWeight.ExtraBold,
+            fontFamily = InterFamily,
             fontSize = fontSize,
+            letterSpacing = (-0.6).sp,
             shadow = Shadow(
-                color = AegisColors.Blanco.copy(alpha = 0.30f),
+                color = AegisColors.CorteBorde.copy(alpha = 0.28f),
                 offset = Offset.Zero,
-                blurRadius = 26f,
+                blurRadius = 18f,
             ),
         ),
         modifier = modifier,
