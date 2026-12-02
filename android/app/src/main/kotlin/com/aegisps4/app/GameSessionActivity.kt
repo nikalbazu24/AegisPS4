@@ -266,6 +266,7 @@ class GameSessionActivity : ComponentActivity() {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_STREAM, uri)
                         putExtra(Intent.EXTRA_SUBJECT, "AegisPS4 Reporte [$titleId] - $gameTitle")
+                        clipData = android.content.ClipData.newRawUri("AegisPS4 Report", uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(shareIntent, "Enviar reporte AegisPS4 (Telegram / archivo)"))
