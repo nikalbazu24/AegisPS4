@@ -630,11 +630,16 @@ class GameSessionActivity : ComponentActivity() {
     }
 
     private fun appendLog(message: String) {
+        val clean = message.replace(Regex("\u001B\\[[;\\d]*m"), "").trim()
+        if (clean.isEmpty()) return
         runOnUiThread {
             if (sessionLogs.size >= 80) {
                 sessionLogs.removeAt(0)
             }
-            sessionLogs.add(message)
+            sessionLogs.add(clean)
+            if (shaderWarmup.active) {
+                shaderWarmup = shaderWarmup.copy(detailLine = clean.take(110))
+            }
         }
     }
 }

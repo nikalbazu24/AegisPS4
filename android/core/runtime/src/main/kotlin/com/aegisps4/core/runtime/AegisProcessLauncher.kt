@@ -110,25 +110,40 @@ class AegisProcessLauncher(private val storage: RuntimeStorage) {
 
     private fun ensureShadPs4CacheConfig(xdgDataDir: File, config: LaunchConfiguration) {
         val userDir = File(xdgDataDir, "shadPS4").apply { mkdirs() }
-        val configFile = File(userDir, "config.toml")
-        if (!configFile.exists()) {
-            val width16x9 = (config.resolutionHeight * 16) / 9
-            configFile.writeText(
-                """
-                [GPU]
-                screenWidth = $width16x9
-                screenHeight = ${config.resolutionHeight}
-                isPipelineCacheEnabled = true
-                isPipelineCacheArchived = true
-                isShaderCacheEnabled = true
-                isNullGpu = false
-
-                [Vulkan]
-                pipelineCacheEnabled = true
-                pipelineCacheArchive = true
-                """.trimIndent() + "\n",
-            )
+        // Critical: shadPS4 8317cf4 shows a blocking SDL_ShowMessageBox("Config Migration")
+        // on invisible X11 if config.toml exists without config.json. Always remove stale config.toml.
+        val legacyToml = File(userDir, "config.toml")
+        if (legacyToml.exists()) {
+            legacyToml.delete()
         }
+
+        val configFile = File(userDir, "config.json")
+        val width16x9 = (config.resolutionHeight * 16) / 9
+        configFile.writeText(
+            """
+            {
+              "Log": {
+                "enable": true,
+                "sync": true,
+                "skip_duplicate": true
+              },
+              "GPU": {
+                "window_width": $width16x9,
+                "window_height": ${config.resolutionHeight},
+                "internal_screen_width": $width16x9,
+                "internal_screen_height": ${config.resolutionHeight},
+                "null_gpu": false,
+                "vblank_frequency": 60,
+                "full_screen": true,
+                "present_mode": "Mailbox"
+              },
+              "Vulkan": {
+                "pipeline_cache_enabled": true,
+                "pipeline_cache_archived": true
+              }
+            }
+            """.trimIndent() + "\n",
+        )
     }
 
     fun launch(config: LaunchConfiguration): Process {
