@@ -17,17 +17,16 @@ El port completo está dividido en **5 Slices quirúrgicos** en la rama `aegis-a
 
 | Slice | Alcance | Estado |
 | :--- | :--- | :--- |
-| **Slice 1** | Archivos 100% nuevos (cero conflictos): `src/core/fex/`, `src/core/guest_cpu/`, `src/platform/bachata/`, `src/common/crash_reporter.*`, `src/common/patch_*`, `bachata_audio_out.cpp`, `runtime/` y los 40 submódulos upstream | **Completado y subido** |
-| **Slice 2** | `CMakeLists.txt`, `src/main.cpp`, `src/emulator.cpp`, `src/sdl_window.cpp`, `src/core/address_space.cpp`, `src/core/linker.{h,cpp}`, `src/core/module.cpp`, `src/core/signals.cpp` | Siguiente |
-| **Slice 3** | Kernel & libc ARM64: `src/core/libraries/kernel/threads/*`, `semaphore.h`, `src/core/libraries/libc_internal/*`, `src/core/loader/symbols_resolver.*` | Pendiente |
-| **Slice 4** | HLE Android: `audioout.cpp`, `avplayer/*`, `fios2.cpp`, `font/*`, `videoout/*`, `userservice.cpp`, `sys_net.cpp`, `np_manager.cpp` | Pendiente |
-| **Slice 5** | Vulkan / Vortek mobile fixes: `src/video_core/amdgpu/liverpool.*`, `buffer_cache.cpp`, `vk_instance.cpp`, `vk_presenter.cpp`, `vk_swapchain.cpp`, `vk_pipeline_serialization.cpp`, `vk_platform.cpp` | Pendiente |
+| **Slice 1** | Archivos 100% nuevos (cero conflictos): `src/core/fex/`, `src/core/guest_cpu/`, `src/platform/bachata/`, `src/common/crash_reporter.*`, `src/common/patch_*`, `bachata_audio_out.cpp`, `runtime/` y los 45 submódulos upstream | **Completado** |
+| **Slice 2** | `CMakeLists.txt`, `src/main.cpp`, `src/emulator.cpp`, `src/sdl_window.cpp`, `src/core/memory/{address_space,kernel}.*`, `src/core/linker.{h,cpp}`, `src/core/module.cpp`, `src/core/signals.cpp` (con sellado W^X RX) | **Completado** |
+| **Slice 3** | Kernel & libc ARM64: `src/core/libraries/kernel/threads/*`, `semaphore.h`, `src/core/libraries/libc_internal/*` + `libc_internal_cxa.*`, `src/core/libraries/libs.cpp` | **Completado** |
+| **Slice 4** | HLE Android: `audioout.cpp`, `bachata_audio_out.cpp`, `avplayer/*`, `font/*` (preservando `.zar`), `videoout/driver.cpp`, `userservice.cpp`, `np_manager.cpp`, `user_manager.cpp` | **Completado** |
+| **Slice 5** | Vulkan / Vortek mobile fixes + cross-compile ARM64: `vk_instance.cpp`, `vk_presenter.cpp`, `vk_swapchain.cpp`, `vk_pipeline_serialization.cpp`, `sx_lock.cpp`, `aerolib/stubs.cpp`, `HOST_GLSLANG_EXECUTABLE` | **Completado** |
 
 ---
 
 ## Validación en GitHub Actions
 
-Una vez completados los Slices 2–5, compilaremos directamente el nuevo core moderno desde `AegisPS4` disparando:
-- **Workflow:** `Build ARM64 Runtime (shadps4-arm64 + FEXCore)`
-- **`core_repo`:** `nikalbazu24/AegisPS4-Core`
-- **`core_ref`:** `aegis-arm64-rebase`
+Con los Slices 1–5 portados sobre `shadPS4` `8317cf4` (+470 commits), la compilación oficial del runtime ARM64 y del APK All-in-One se ejecuta en la nube mediante:
+- **Workflow Runtime:** `Build ARM64 Runtime (shadps4-arm64 + FEXCore)` (`core_repo=nikalbazu24/AegisPS4-Core`, `core_ref=aegis-arm64-rebase`)
+- **Workflow APK:** `Build AegisPS4 Android APK` (empaquetando el nuevo `runtime.zip` + `libaegis_host_loader.so`)

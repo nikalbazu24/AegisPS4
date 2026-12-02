@@ -6,18 +6,18 @@ on:
       core_repo:
         description: "Upstream ARM64 core repository (owner/repo)"
         required: false
-        default: "zenithblue-oss/shadps4-arm64"
+        default: "nikalbazu24/AegisPS4-Core"
       core_ref:
         description: "Branch, tag, or commit SHA of the ARM64 core"
         required: false
-        default: "main"
+        default: "aegis-arm64-rebase"
 
 permissions:
   contents: read
 
 jobs:
   build-runtime:
-    name: Build ARM64 Debian Runtime & shadps4-arm64
+    name: Build ARM64 Debian Runtime & AegisPS4-Core
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     container:
@@ -29,7 +29,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git unzip zip nodejs npm python3 sudo bash \
-            libvulkan-dev file
+            libvulkan-dev file protobuf-compiler glslang-tools
 
       - name: Free up runner disk space
         run: |
@@ -37,8 +37,8 @@ jobs:
 
       - name: Checkout ARM64 emulator core
         env:
-          CORE_REPO: ${{ inputs.core_repo || 'zenithblue-oss/shadps4-arm64' }}
-          CORE_REF: ${{ inputs.core_ref || 'main' }}
+          CORE_REPO: ${{ inputs.core_repo || 'nikalbazu24/AegisPS4-Core' }}
+          CORE_REF: ${{ inputs.core_ref || 'aegis-arm64-rebase' }}
         run: |
           git clone --depth=1 --branch "$CORE_REF" \
             "https://github.com/${CORE_REPO}.git" /tmp/shadps4-arm64 || {
