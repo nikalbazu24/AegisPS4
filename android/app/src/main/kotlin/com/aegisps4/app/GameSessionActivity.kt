@@ -709,17 +709,17 @@ private fun GameSessionScreen(
             // Compact corner FPS counter shown automatically once shader compilation finishes
             if (!showPauseOverlay && !shaderWarmup.active) {
                 val fpsDotColor = when {
-                    liveFps >= 50 -> AegisColors.PsCyan
-                    liveFps >= 25 -> AegisColors.Amber
-                    else -> AegisColors.TextMuted
+                    liveFps >= 50 -> AegisColors.Corte
+                    liveFps >= 25 -> AegisColors.MeterTemp
+                    else -> AegisColors.Acero
                 }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 12.dp, top = 10.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(AegisColors.BgVoid.copy(alpha = 0.68f))
-                        .border(1.dp, AegisColors.BorderSubtle, RoundedCornerShape(8.dp))
+                        .background(AegisColors.Abismo.copy(alpha = 0.68f))
+                        .border(1.dp, AegisColors.Linea, RoundedCornerShape(8.dp))
                         .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -732,13 +732,11 @@ private fun GameSessionScreen(
                     )
                     Text(
                         text = "$liveFps FPS",
-                        style = AegisTypography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                        ),
-                        color = AegisColors.TextPrimary,
+                        fontFamily = AegisFonts.Mono,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = AegisColors.Blanco,
                     )
                 }
 
