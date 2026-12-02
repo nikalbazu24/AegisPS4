@@ -1,0 +1,411 @@
+// SPDX-FileCopyrightText: Copyright 2026 AegisPS4 Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+package com.aegisps4.app.ui.screens
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aegisps4.app.ui.components.AegisIconKind
+import com.aegisps4.app.ui.components.AegisPillChip
+import com.aegisps4.app.ui.components.AegisPrimaryButton
+import com.aegisps4.app.ui.components.AegisProceduralCover
+import com.aegisps4.app.ui.components.AegisSecondaryButton
+import com.aegisps4.app.ui.components.AegisSlash
+import com.aegisps4.app.ui.components.AegisToggleSwitch
+import com.aegisps4.app.ui.theme.AegisColors
+import com.aegisps4.app.ui.theme.AegisScreenBackground
+import com.aegisps4.app.ui.theme.AegisTextStyles
+import com.aegisps4.app.ui.theme.CompatLevel
+import com.aegisps4.app.ui.theme.InterFamily
+import com.aegisps4.core.runtime.FirmwareValidationReport
+import com.aegisps4.core.runtime.GameRuntimeProfile
+import com.aegisps4.core.runtime.InstalledPs4Game
+
+/**
+ * Screen 3 — Detalles del juego:
+ * - Left 330 dp full-bleed cover column with code, glowing title, version & session info
+ * - Right column: 5-bar inclined compatibility scale with active level lit, OK / AVISO notes,
+ *   per-game settings (scale 0.75x/1x/1.5x, FPS cap 30/60/Libre, Vortek VRAM, Motion Blur),
+ *   and single luminous white "Jugar" + "Partidas guardadas" buttons.
+ */
+@Composable
+fun GameDetailsScreen(
+    game: InstalledPs4Game,
+    profile: GameRuntimeProfile,
+    firmwareReport: FirmwareValidationReport?,
+    onSaveProfile: (GameRuntimeProfile) -> Unit,
+    onPlay: (InstalledPs4Game) -> Unit,
+    onBack: () -> Unit,
+) {
+    val compat = remember(game.titleId) { CompatLevel.inferForTitle(game.titleId) }
+    val coverBitmap = remember(game.iconFile?.absolutePath) {
+        game.iconFile?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull() }
+    }
+
+    var resolutionHeight by remember(profile) { mutableIntStateOf(profile.resolutionHeight) }
+    var targetFps by remember(profile) { mutableIntStateOf(profile.targetFps) }
+    var vortekMemMb by remember(profile) { mutableIntStateOf(profile.vortekMaxMemoryMb) }
+    var disableMotionBlur by remember(profile) { mutableStateOf(profile.disableMotionBlur) }
+    var savedNotice by remember { mutableStateOf<String?>(null) }
+
+    fun persist(
+        res: Int = resolutionHeight,
+        fps: Int = targetFps,
+        vram: Int = vortekMemMb,
+        noBlur: Boolean = disableMotionBlur,
+    ) {
+        resolutionHeight = res
+        targetFps = fps
+        vortekMemMb = vram
+        disableMotionBlur = noBlur
+        onSaveProfile(
+            profile.copy(
+                resolutionHeight = res,
+                targetFps = fps,
+                vortekMaxMemoryMb = vram,
+                disableMotionBlur = noBlur,
+            ),
+        )
+    }
+
+    AegisScreenBackground {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Left 330 dp full-bleed cover column
+            Box(
+                modifier = Modifier
+                    .width(330.dp)
+                    .fillMaxHeight(),
+            ) {
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap,
+                        contentDescription = game.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    AegisProceduralCover(
+                        title = game.title,
+                        titleId = game.titleId,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // Smooth dark gradient for readability at bottom & right edge
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to AegisColors.Abismo.copy(alpha = 0.25f),
+                                0.50f to Color.Transparent,
+                                1.0f to AegisColors.Abismo.copy(alpha = 0.94f),
+                            ),
+                        ),
+                )
+
+                // Back pill at top-left
+                AegisSecondaryButton(
+                    text = "Biblioteca",
+                    icon = AegisIconKind.BACK,
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "${game.titleId} · V${game.appVersion}",
+                        style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Corte),
+                    )
+                    Text(
+                        text = game.title,
+                        style = AegisTextStyles.HeroTitle.copy(fontSize = 26.sp, lineHeight = 30.sp),
+                        maxLines = 3,
+                    )
+                    Text(
+                        text = "SESIÓN LISTA · PERFIL PROPIO ACTIVO",
+                        style = AegisTextStyles.MonoData,
+                    )
+                }
+            }
+
+            // Right details & per-game configuration column
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // 5-bar inclined compatibility scale
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AegisColors.Marino.copy(alpha = 0.78f))
+                        .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(18.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(text = "COMPATIBILIDAD", style = AegisTextStyles.MonoLabel)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompatLevel.entries.reversed().forEach { lvl ->
+                            val isCurrent = lvl == compat
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCurrent) AegisColors.Panel else AegisColors.Superficie.copy(alpha = 0.5f))
+                                    .border(
+                                        width = if (isCurrent) 1.5.dp else 1.dp,
+                                        color = if (isCurrent) lvl.color else AegisColors.LineaSuave,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AegisSlash(
+                                    width = 4.dp,
+                                    height = 16.dp,
+                                    lit = isCurrent,
+                                    color = lvl.color,
+                                    glowColor = lvl.color,
+                                )
+                                Text(
+                                    text = lvl.label,
+                                    style = AegisTextStyles.MonoLabel.copy(
+                                        fontSize = 9.sp,
+                                        letterSpacing = 0.9.sp,
+                                        color = if (isCurrent) lvl.color else AegisColors.Acero,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "${compat.label}: ${compat.description}.",
+                        style = AegisTextStyles.Body,
+                    )
+                }
+
+                // OK / AVISO notes
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(text = "NOTAS DEL TÍTULO", style = AegisTextStyles.MonoLabel)
+                    NoteRow(
+                        tag = "OK",
+                        tagColor = AegisColors.CompatPerfecto,
+                        text = profile.notes.ifBlank {
+                            "Configuración adaptada para AYN Thor Pro 12 GB con Vulkan Vortek + FEXCore."
+                        },
+                    )
+                    if (firmwareReport?.hasCoreMinimum == true) {
+                        NoteRow(
+                            tag = "OK",
+                            tagColor = AegisColors.CompatPerfecto,
+                            text = "Módulos .sprx base presentes (${firmwareReport.totalSprxFound} cargados).",
+                        )
+                    } else {
+                        NoteRow(
+                            tag = "AVISO",
+                            tagColor = AegisColors.CompatConFallos,
+                            text = "Faltan ${firmwareReport?.missingCoreModules?.size ?: 0} módulos .sprx recomendados en Ajustes → Archivos.",
+                        )
+                    }
+                }
+
+                // Per-game settings panel
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AegisColors.Marino.copy(alpha = 0.78f))
+                        .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(18.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(text = "AJUSTES SOLO PARA ESTE JUEGO", style = AegisTextStyles.MonoLabel)
+
+                    // Scale: 0,75x (480p) / 1x (540p) / 1,5x (720p)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Escala interna", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
+                            Text("Resolución actual: ${resolutionHeight}p", style = AegisTextStyles.MonoData)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(480 to "0,75×", 540 to "1×", 720 to "1,5×").forEach { (res, label) ->
+                                AegisPillChip(
+                                    text = label,
+                                    selected = resolutionHeight == res,
+                                    onClick = { persist(res = res) },
+                                )
+                            }
+                        }
+                    }
+
+                    // FPS cap: 30 / 60 / Libre (0 or 120)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Límite de cuadros", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
+                            Text("Objetivo: ${if (targetFps >= 120) "Libre" else "$targetFps FPS"}", style = AegisTextStyles.MonoData)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30 to "30", 60 to "60", 120 to "Libre").forEach { (fps, label) ->
+                                AegisPillChip(
+                                    text = label,
+                                    selected = targetFps == fps,
+                                    onClick = { persist(fps = fps) },
+                                )
+                            }
+                        }
+                    }
+
+                    // Vortek VRAM budget
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Presupuesto Vulkan", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
+                            Text("Límite Vortek: $vortekMemMb MB", style = AegisTextStyles.MonoData)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2560 to "2,5G", 4096 to "4G", 5120 to "5G", 6144 to "6G").forEach { (mb, label) ->
+                                AegisPillChip(
+                                    text = label,
+                                    selected = vortekMemMb == mb,
+                                    onClick = { persist(vram = mb) },
+                                )
+                            }
+                        }
+                    }
+
+                    // Motion Blur toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Desactivar desenfoque de movimiento", fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = AegisColors.Blanco)
+                            Text("Mejora nitidez y libera memoria GPU", style = AegisTextStyles.MonoData)
+                        }
+                        AegisToggleSwitch(
+                            checked = disableMotionBlur,
+                            onCheckedChange = { persist(noBlur = it) },
+                        )
+                    }
+                }
+
+                savedNotice?.let { notice ->
+                    Text(text = notice, style = AegisTextStyles.MonoData.copy(color = AegisColors.Corte))
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Bottom action row: ONE luminous white "Jugar" + "Partidas guardadas"
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AegisPrimaryButton(
+                        text = "Jugar",
+                        icon = AegisIconKind.PLAY,
+                        onClick = { onPlay(game) },
+                    )
+                    AegisSecondaryButton(
+                        text = "Partidas guardadas",
+                        icon = AegisIconKind.SAVE,
+                        onClick = {
+                            savedNotice = "Directorio de partidas: aegis_storage/saves/${game.titleId}/"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteRow(
+    tag: String,
+    tagColor: Color,
+    text: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(AegisColors.Superficie.copy(alpha = 0.65f))
+            .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = tag,
+            style = AegisTextStyles.MonoLabel.copy(color = tagColor),
+        )
+        Text(
+            text = text,
+            style = AegisTextStyles.Body.copy(fontSize = 13.sp),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
