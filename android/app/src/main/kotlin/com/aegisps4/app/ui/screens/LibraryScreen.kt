@@ -114,6 +114,7 @@ fun LibraryScreen(
     onLaunchGame: (InstalledPs4Game) -> Unit,
     onOpenDetails: (InstalledPs4Game) -> Unit,
     onLaunchSandboxSession: () -> Unit,
+    onPickGameFolder: () -> Unit,
     onOpenInstallFiles: () -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.ALL) }
@@ -144,7 +145,7 @@ fun LibraryScreen(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Header row: mono subtitle + title + filter chips
+                // Header row: mono subtitle + title + filter chips + quick folder picker
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -172,6 +173,11 @@ fun LibraryScreen(
                                 },
                             )
                         }
+                        AegisPillChip(
+                            text = "+ Carpeta",
+                            selected = false,
+                            onClick = onPickGameFolder,
+                        )
                     }
                 }
 
@@ -190,6 +196,7 @@ fun LibraryScreen(
                             runtimeReady = runtimeStatus?.isReadyToLaunch == true,
                             hasFilterActive = installedGames.isNotEmpty() && filteredGames.isEmpty(),
                             statusBannerMessage = statusBannerMessage,
+                            onPickGameFolder = onPickGameFolder,
                             onLaunchSandbox = onLaunchSandboxSession,
                             onOpenInstall = onOpenInstallFiles,
                             onResetFilter = { activeFilter = LibraryFilter.ALL },
@@ -413,6 +420,7 @@ private fun EmptyLibraryHero(
     runtimeReady: Boolean,
     hasFilterActive: Boolean,
     statusBannerMessage: String?,
+    onPickGameFolder: () -> Unit,
     onLaunchSandbox: () -> Unit,
     onOpenInstall: () -> Unit,
     onResetFilter: () -> Unit,
@@ -449,13 +457,13 @@ private fun EmptyLibraryHero(
                 } else if (runtimeReady) {
                     "Runtime ARM64 listo para tus juegos"
                 } else {
-                    "Prepara tu biblioteca PS4"
+                    "Elige tu carpeta de juegos PS4"
                 },
                 style = AegisTextStyles.HeroTitle.copy(fontSize = 28.sp, lineHeight = 32.sp),
             )
             Text(
                 text = statusBannerMessage
-                    ?: "Coloca carpetas descomprimidas con eboot.bin y sce_sys/param.sfo en /storage/emulated/0/AegisPS4/games/ para lanzarlas con FEXCore + Vortek Vulkan.",
+                    ?: "Selecciona directamente tu carpeta de juegos (memoria interna o microSD) con juegos descomprimidos (eboot.bin + sce_sys/param.sfo), sin mover archivos.",
                 style = AegisTextStyles.Body,
             )
 
@@ -464,15 +472,20 @@ private fun EmptyLibraryHero(
                     AegisPrimaryButton(text = "Ver todos", onClick = onResetFilter)
                 } else {
                     AegisPrimaryButton(
-                        text = "Probar Sandbox",
-                        icon = AegisIconKind.PLAY,
-                        onClick = onLaunchSandbox,
+                        text = "Elegir carpeta de juegos",
+                        icon = AegisIconKind.FILES,
+                        onClick = onPickGameFolder,
                     )
                     AegisSecondaryButton(
                         text = "Runtime y archivos",
-                        icon = AegisIconKind.FILES,
+                        icon = AegisIconKind.INSTALL,
                         cyanBorder = !runtimeReady,
                         onClick = onOpenInstall,
+                    )
+                    AegisSecondaryButton(
+                        text = "Sandbox",
+                        icon = AegisIconKind.PLAY,
+                        onClick = onLaunchSandbox,
                     )
                 }
             }

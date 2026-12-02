@@ -82,6 +82,12 @@ fun SettingsScreen(
     onSelectTier: (PerformanceTier) -> Unit,
     runtimeStatus: RuntimeStatus?,
     nativeStackStatus: NativeHostStackStatus,
+    defaultGameRoots: List<String>,
+    customGameRoots: List<String>,
+    hasAllFilesPermission: Boolean,
+    onPickGameFolder: () -> Unit,
+    onRemoveGameFolder: (String) -> Unit,
+    onRequestAllFilesPermission: () -> Unit,
     installedDrivers: List<InstalledVulkanDriver>,
     selectedDriverId: String?,
     onSelectDriver: (String?) -> Unit,
@@ -397,6 +403,100 @@ fun SettingsScreen(
                     }
 
                     SettingsCategory.FILES -> {
+                        val runtimeReady = runtimeStatus?.isReadyToLaunch == true
+                        SettingsSectionCard("Carpetas de juegos (Memoria interna y microSD)") {
+                            StatusCheckRow(
+                                label = "Acceso completo a almacenamiento (Android)",
+                                ok = hasAllFilesPermission,
+                            )
+
+                            Text(
+                                text = "Agrega cualquier carpeta de tu memoria interna o microSD que contenga juegos descomprimidos (eboot.bin + sce_sys/param.sfo), sin mover ni copiar gigas.",
+                                style = AegisTextStyles.Body,
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                defaultGameRoots.forEach { path ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(AegisColors.Superficie)
+                                            .border(1.dp, AegisColors.LineaSuave, RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = path,
+                                            style = AegisTextStyles.MonoData,
+                                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                        )
+                                        Text(
+                                            text = "BASE",
+                                            style = AegisTextStyles.MonoLabel,
+                                        )
+                                    }
+                                }
+                                customGameRoots.forEach { path ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(AegisColors.Panel)
+                                            .border(1.dp, AegisColors.CorteBorde.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            AegisSlash(width = 4.dp, height = 14.dp, lit = true)
+                                            Text(
+                                                text = path,
+                                                style = AegisTextStyles.MonoData.copy(color = AegisColors.Blanco),
+                                            )
+                                        }
+                                        Text(
+                                            text = "QUITAR",
+                                            style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Peligro),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onRemoveGameFolder(path) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (runtimeReady) {
+                                    AegisPrimaryButton(
+                                        text = "Agregar carpeta de juegos",
+                                        icon = AegisIconKind.FILES,
+                                        onClick = onPickGameFolder,
+                                    )
+                                } else {
+                                    AegisSecondaryButton(
+                                        text = "Agregar carpeta de juegos",
+                                        icon = AegisIconKind.FILES,
+                                        cyanBorder = true,
+                                        onClick = onPickGameFolder,
+                                    )
+                                }
+                                if (!hasAllFilesPermission) {
+                                    AegisSecondaryButton(
+                                        text = "Conceder permiso",
+                                        cyanBorder = true,
+                                        onClick = onRequestAllFilesPermission,
+                                    )
+                                }
+                            }
+                        }
+
                         SettingsSectionCard("Runtime ARM64 (AegisPS4-Core + FEXCore)") {
                             StatusCheckRow("NDK · Puente AF_UNIX (libaegis_bridge.so)", nativeStackStatus.afUnixBridgeLoaded)
                             StatusCheckRow("NDK · X11 / ALSA / SysVSHM (libbachata_xserver.so)", nativeStackStatus.xServerNativeLoaded)
@@ -408,12 +508,21 @@ fun SettingsScreen(
                             StatusCheckRow("Binario shadps4-arm64-fex", runtimeStatus?.emulatorBinaryPresent == true)
 
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                AegisPrimaryButton(
-                                    text = if (isExtracting) "Extrayendo..." else "Extraer Runtime Embebido",
-                                    icon = AegisIconKind.INSTALL,
-                                    enabled = !isExtracting && runtimeStatus?.bundledRuntimeAssetPresent == true,
-                                    onClick = onExtractRuntime,
-                                )
+                                if (!runtimeReady) {
+                                    AegisPrimaryButton(
+                                        text = if (isExtracting) "Extrayendo..." else "Extraer Runtime Embebido",
+                                        icon = AegisIconKind.INSTALL,
+                                        enabled = !isExtracting && runtimeStatus?.bundledRuntimeAssetPresent == true,
+                                        onClick = onExtractRuntime,
+                                    )
+                                } else {
+                                    AegisSecondaryButton(
+                                        text = if (isExtracting) "Extrayendo..." else "Re-extraer Runtime",
+                                        icon = AegisIconKind.INSTALL,
+                                        enabled = !isExtracting && runtimeStatus?.bundledRuntimeAssetPresent == true,
+                                        onClick = onExtractRuntime,
+                                    )
+                                }
                                 AegisSecondaryButton(
                                     text = "Refrescar estado",
                                     onClick = onRefreshStatus,

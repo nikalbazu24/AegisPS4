@@ -6,7 +6,10 @@ package com.aegisps4.app
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private var runtimeStatus by mutableStateOf<RuntimeStatus?>(null)
     private var liveMemory by mutableStateOf<LiveMemorySnapshot?>(null)
     private var installedGames by mutableStateOf<List<InstalledPs4Game>>(emptyList())
+    private var defaultGameRoots by mutableStateOf<List<String>>(emptyList())
+    private var customGameRoots by mutableStateOf<List<String>>(emptyList())
+    private var hasAllFilesPermission by mutableStateOf(false)
     private var gameProfiles by mutableStateOf<Map<String, GameRuntimeProfile>>(emptyMap())
     private var installedDrivers by mutableStateOf<List<InstalledVulkanDriver>>(emptyList())
     private var selectedDriverId by mutableStateOf<String?>(null)
@@ -81,6 +87,14 @@ class MainActivity : ComponentActivity() {
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             importSprxModules(uris)
+        }
+    }
+
+    private val pickGameFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            addGameFolderFromTreeUri(uri)
         }
     }
 
@@ -112,6 +126,17 @@ class MainActivity : ComponentActivity() {
                 runtimeStatus = runtimeStatus,
                 nativeStackStatus = NativeHostStack.inspect(),
                 installedGames = installedGames,
+                defaultGameRoots = defaultGameRoots,
+                customGameRoots = customGameRoots,
+                hasAllFilesPermission = hasAllFilesPermission,
+                onPickGameFolder = { launchGameFolderPicker() },
+                onRemoveGameFolder = { path ->
+                    if (gameLibrary.removeSearchRoot(path)) {
+                        refreshAllState()
+                        statusBannerMessage = "Carpeta quitada: $path"
+                    }
+                },
+                onRequestAllFilesPermission = { requestAllFilesPermission() },
                 gameProfiles = gameProfiles,
                 onSaveGameProfile = { updated ->
                     gameProfileStore.save(updated)
@@ -150,6 +175,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val previouslyGranted = hasAllFilesPermission
+        hasAllFilesPermission = Environment.isExternalStorageManager()
+        if (hasAllFilesPermission && !previouslyGranted) {
+            refreshAllState()
+            statusBannerMessage = if (installedGames.isNotEmpty()) {
+                "Acceso concedido · ${installedGames.size} juego(s) detectados."
+            } else {
+                "Acceso al almacenamiento concedido. Ya puedes elegir cualquier carpeta de juegos."
+            }
+        } else {
+            refreshAllState()
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         secondaryDisplayManager.startObserving { display ->
@@ -166,8 +207,57 @@ class MainActivity : ComponentActivity() {
         detachCompanionDisplay()
     }
 
+    private fun launchGameFolderPicker() {
+        hasAllFilesPermission = Environment.isExternalStorageManager()
+        if (!hasAllFilesPermission) {
+            statusBannerMessage = "Primero activa 'Permitir acceso para administrar todos los archivos' y vuelve atrás para elegir tu carpeta."
+            requestAllFilesPermission()
+            return
+        }
+        pickGameFolderLauncher.launch(null)
+    }
+
+    private fun requestAllFilesPermission() {
+        val appIntent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName"),
+        )
+        runCatching { startActivity(appIntent) }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }.onFailure { err ->
+                statusBannerMessage = "No se pudo abrir Ajustes de almacenamiento: ${err.message}"
+            }
+        }
+    }
+
+    private fun addGameFolderFromTreeUri(uri: Uri) {
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        val resolvedPath = GameLibraryRepository.resolveTreeDocumentIdToPath(treeId)
+        if (resolvedPath == null) {
+            statusBannerMessage = "No se pudo resolver la ruta de la carpeta seleccionada ($treeId)."
+            return
+        }
+        gameLibrary.addSearchRoot(resolvedPath)
+        refreshAllState()
+        statusBannerMessage = if (installedGames.isNotEmpty()) {
+            "Carpeta añadida: $resolvedPath · ${installedGames.size} juego(s) listos en tu biblioteca."
+        } else {
+            "Carpeta añadida: $resolvedPath · No se hallaron eboot.bin dentro todavía (acepta carpetas con eboot.bin o subcarpetas de juegos)."
+        }
+    }
+
     private fun refreshAllState() {
+        hasAllFilesPermission = Environment.isExternalStorageManager()
         runtimeStatus = runtimeStorage.inspectStatus()
+        defaultGameRoots = gameLibrary.getDefaultSearchRoots().map { it.absolutePath }
+        customGameRoots = gameLibrary.getCustomSearchRoots()
         installedGames = gameLibrary.scanGames()
         reloadGameProfiles()
         installedDrivers = driverManager.listDrivers()
