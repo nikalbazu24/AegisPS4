@@ -12,7 +12,9 @@ public class VortekRendererComponent {
     public static final int VK_API_VERSION_1_3 = (1 << 22) | (3 << 12);
 
     public static class Options {
-        public String[] exposedDeviceExtensions = new String[0];
+        // null tells vortek-server (vulkan_helper.c:305) to expose ALL hardware Vulkan extensions
+        // (including VK_KHR_push_descriptor, VK_EXT_robustness2, VK_EXT_vertex_attribute_divisor).
+        public String[] exposedDeviceExtensions = null;
         public int vkMaxVersion = VK_API_VERSION_1_3;
         public short maxDeviceMemory = 4096;
         public short imageCacheSize = 256;

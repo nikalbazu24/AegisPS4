@@ -239,22 +239,45 @@ class GameSessionActivity : ComponentActivity() {
     }
 
     private fun exportSessionDiagnostics() {
+        lastNotice = "Generando reporte completo (.txt)..."
         val hw = HardwareProfiler.inspect(this)
-        logExporter.export(
-            titleId = titleId,
-            gameTitle = gameTitle,
-            profile = hw,
-            runtimeProfile = null,
-            driverPath = activeDriverPath,
-            logs = sessionLogs.toList(),
-        ).onSuccess { file ->
-            lastNotice = "Log exportado: ${file.name}"
-            appendLog("Log guardado en: ${file.absolutePath}")
-        }.onFailure { err ->
-            lastNotice = "Error exportando log: ${err.message}"
-            appendLog("Error guardando log: ${err.message}")
+        val logsCopy = sessionLogs.toList()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                logExporter.export(
+                    titleId = titleId,
+                    gameTitle = gameTitle,
+                    profile = hw,
+                    runtimeProfile = null,
+                    driverPath = activeDriverPath,
+                    logs = logsCopy,
+                )
+            }
+            result.onSuccess { file ->
+                lastNotice = "Reporte listo: ${file.name}"
+                appendLog("Reporte completo guardado: ${file.absolutePath}")
+                runCatching {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this@GameSessionActivity,
+                        "${packageName}.fileprovider",
+                        file,
+                    )
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "AegisPS4 Reporte [$titleId] - $gameTitle")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Enviar reporte AegisPS4 (Telegram / archivo)"))
+                }.onFailure { shareErr ->
+                    appendLog("No se pudo abrir compartir: ${shareErr.message}")
+                }
+            }.onFailure { err ->
+                lastNotice = "Error exportando reporte: ${err.message}"
+                appendLog("Error guardando reporte: ${err.message}")
+            }
+            pushCompanionTelemetry()
         }
-        pushCompanionTelemetry()
     }
 
     override fun onResume() {
@@ -925,7 +948,7 @@ private enum class PauseMenuItem(
     SAVE("Guardar estado", AegisIconKind.SAVE),
     LOAD("Cargar estado", AegisIconKind.LOAD),
     CAPTURE("Captura", AegisIconKind.CAPTURE),
-    GAME_SETTINGS("Ajustes de este juego · Exportar log", AegisIconKind.SETTINGS),
+    GAME_SETTINGS("Compartir reporte (.txt)", AegisIconKind.SETTINGS),
     EXIT("Salir a la biblioteca", AegisIconKind.EXIT, isDanger = true),
 }
 

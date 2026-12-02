@@ -39,6 +39,7 @@ object NativeHostStack {
      */
     fun buildVortekOptions(tier: PerformanceTier): VortekRendererComponent.Options =
         VortekRendererComponent.Options().apply {
+            exposedDeviceExtensions = null
             vkMaxVersion = VortekRendererComponent.VK_API_VERSION_1_3
             when (tier) {
                 PerformanceTier.SAFE_8GB -> {
