@@ -188,7 +188,17 @@ static void* requestHandlerThread(void* param) {
 #endif
 
         HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
-        if (handleRequestFunc) handleRequestFunc(context);
+        extern void vt_handle_vkFlushMappedMemoryRanges(VkContext* context);
+        extern void vt_handle_vkInvalidateMappedMemoryRanges(VkContext* context);
+        if (handleRequestFunc == vt_handle_vkFlushMappedMemoryRanges ||
+            handleRequestFunc == vt_handle_vkInvalidateMappedMemoryRanges) {
+            // Vortek maps ResourceMemory FDs on the client side, never via server-side vkMapMemory().
+            // Calling driver vkFlush/InvalidateMappedMemoryRanges on unmapped server VkDeviceMemory
+            // dereferences bo->map == NULL (SIGSEGV 0x0) on Mesa Turnip.
+            vt_send(context->clientRing, VK_SUCCESS, NULL, 0);
+        } else if (handleRequestFunc) {
+            handleRequestFunc(context);
+        }
 
         vt_free(&context->memoryPool);
 
