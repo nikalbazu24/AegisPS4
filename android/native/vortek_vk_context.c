@@ -87,9 +87,11 @@ static void aegisNativeCrashHandler(int sig, siginfo_t* info, void* uctx) {
             uint32_t slot = i % AEGIS_RING_LEN;
             int code = g_recentRequests[slot];
             int sz = g_recentSizes[slot];
-            const char* name = requestCodeToString(code);
+            HandleRequestFunc fn = getHandleRequestFunc((short)code);
+            Dl_info fnInfo = {0};
+            if (fn) (void)dladdr((void*)fn, &fnInfo);
             n = snprintf(buf, sizeof(buf), "  #%u code=%d (%s) size=%d\n",
-                         i, code, name ? name : "unknown", sz);
+                         i, code, fnInfo.dli_sname ? fnInfo.dli_sname : "?", sz);
             if (n > 0) (void)write(fd, buf, (size_t)n);
         }
         close(fd);
