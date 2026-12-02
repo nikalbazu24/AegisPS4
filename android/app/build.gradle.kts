@@ -12,15 +12,27 @@ android {
         applicationId = "com.aegisps4.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.2-phase4"
+        versionCode = 8
+        versionName = "0.4.6-phase4"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("aegis-dev.keystore")
+            storePassword = "aegisps4"
+            keyAlias = "aegisps4-dev"
+            keyPassword = "aegisps4"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
