@@ -1142,7 +1142,8 @@ private fun Ps4ShaderActionTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .aegisFocusable(onClick = onClick),
+            .aegisFocusable()
+            .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
