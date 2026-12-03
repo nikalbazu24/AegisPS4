@@ -1,4 +1,8 @@
-# AegisPS4
+<p align="center">
+  <img src="docs/assets/aegisps4-logo.png" alt="AegisPS4 Logo" width="160">
+</p>
+
+<h1 align="center">AegisPS4</h1>
 
 **AegisPS4** es un emulador experimental de PlayStation 4 para dispositivos **Android ARM64**, diseñado con foco especial en consolas portátiles Snapdragon como la **AYN Thor Pro (12 GB)** y **AYN Thor Max (16 GB)**, con soporte nativo para **doble pantalla (Touchpad DualShock 4 + telemetría en vivo)**.
 
