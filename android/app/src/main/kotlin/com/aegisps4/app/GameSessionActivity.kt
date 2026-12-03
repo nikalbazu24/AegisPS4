@@ -684,7 +684,7 @@ class GameSessionActivity : ComponentActivity() {
         val clean = message.replace(Regex("\u001B\\[[;\\d]*m"), "").trim()
         if (clean.isEmpty()) return
         runOnUiThread {
-            if (sessionLogs.size >= 80) {
+            if (sessionLogs.size >= 400) {
                 sessionLogs.removeAt(0)
             }
             sessionLogs.add(clean)
