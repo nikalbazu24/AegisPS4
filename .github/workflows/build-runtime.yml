@@ -68,8 +68,6 @@ jobs:
           CCACHE_DIR: /tmp/ccache
           CCACHE_MAXSIZE: "2G"
           CCACHE_COMPRESS: "1"
-          CMAKE_C_COMPILER_LAUNCHER: ccache
-          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           mkdir -p /tmp/ccache
           ccache -z || true
