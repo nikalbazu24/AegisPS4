@@ -29,7 +29,15 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git unzip zip nodejs npm python3 sudo bash \
-            libvulkan-dev file protobuf-compiler glslang-tools
+            libvulkan-dev file protobuf-compiler glslang-tools ccache
+
+      - name: Restore ccache for ARM64 core builds
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: aegis-arm64-ccache-${{ github.run_id }}
+          restore-keys: |
+            aegis-arm64-ccache-
 
       - name: Free up runner disk space
         run: |
@@ -56,8 +64,17 @@ jobs:
 
       - name: Build shadps4-arm64 + FEXCore + Vortek client + glibc rootfs
         working-directory: /tmp/shadps4-arm64
+        env:
+          CCACHE_DIR: /tmp/ccache
+          CCACHE_MAXSIZE: "2G"
+          CCACHE_COMPRESS: "1"
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
+          mkdir -p /tmp/ccache
+          ccache -z || true
           bash runtime/scripts/build-runtime-debian.sh
+          ccache -s || true
 
       - name: Verify built runtime integrity
         working-directory: /tmp/shadps4-arm64

@@ -192,9 +192,7 @@ class GameSessionActivity : ComponentActivity() {
             onStateChanged = { next ->
                 runOnUiThread {
                     sessionState = next
-                    if (shaderWarmup.active &&
-                        (next.fps > 0 || next.lifecycle == SessionLifecycleState.RUNNING)
-                    ) {
+                    if (shaderWarmup.active && next.fps > 0) {
                         completeShaderWarmup("Primer frame Vulkan listo · caché guardada")
                     }
                     pushCompanionTelemetry()
