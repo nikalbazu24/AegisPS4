@@ -14,6 +14,13 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,9 +35,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,10 +54,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -779,7 +798,7 @@ private fun GameSessionScreen(
                 )
             }
 
-            // First-launch Shader Pre-Compilation & Cache Warmup Overlay (Peanuts Native / PS4 style)
+            // First-launch Shader Pre-Compilation & Cache Warmup Overlay (PS4 Flow Wave style)
             if (shaderWarmup.active && !showPauseOverlay) {
                 ShaderWarmupOverlay(
                     gameTitle = gameTitle,
@@ -787,7 +806,7 @@ private fun GameSessionScreen(
                     gameIconPath = gameIconPath,
                     progress = shaderWarmup,
                     onContinueInBackground = onDismissWarmupToBackground,
-                    onOpenPause = onTogglePause,
+                    onClose = onExitSession,
                 )
             }
 
@@ -821,7 +840,7 @@ private fun ShaderWarmupOverlay(
     gameIconPath: String?,
     progress: ShaderWarmupProgress,
     onContinueInBackground: () -> Unit,
-    onOpenPause: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val coverBitmap = remember(gameIconPath) {
         gameIconPath?.let { path ->
@@ -829,114 +848,400 @@ private fun ShaderWarmupOverlay(
         }
     }
     val percent = (progress.fraction * 100f).toInt().coerceIn(0, 100)
+    val transition = rememberInfiniteTransition(label = "ps4_shader_wave")
+    val wavePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wave_phase",
+    )
+    val glowPulse by transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "glow_pulse",
+    )
+
+    val ps4Blue = ComposeColor(0xFF0070D1)
+    val ps4Sky = ComposeColor(0xFF33B5FF)
+    val ps4Deep = ComposeColor(0xFF050B16)
+    val ps4Midnight = ComposeColor(0xFF0A1930)
+    val ps4Indigo = ComposeColor(0xFF1A3E8F)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AegisColors.Abismo.copy(alpha = 0.94f))
-            .padding(horizontal = 36.dp, vertical = 28.dp),
-        contentAlignment = Alignment.Center,
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(ps4Deep, ps4Midnight, ps4Deep),
+                ),
+            ),
     ) {
+        // Animated PS4 Flow Waves + subtle cosmic particles background
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Soft aurora ribbons inspired by PS4 XMB / Flow
+            fun drawWaveRibbon(
+                baseYFraction: Float,
+                amplitude: Float,
+                freq: Float,
+                phaseShift: Float,
+                thickness: Float,
+                colorTop: ComposeColor,
+                colorMid: ComposeColor,
+            ) {
+                val path = Path()
+                val steps = 48
+                val baseY = h * baseYFraction
+                path.moveTo(0f, baseY)
+                for (i in 0..steps) {
+                    val x = w * (i.toFloat() / steps)
+                    val angle = (i.toFloat() / steps) * freq * (2.0 * Math.PI).toFloat() + wavePhase + phaseShift
+                    val y = baseY + kotlin.math.sin(angle.toDouble()).toFloat() * amplitude
+                    path.lineTo(x, y)
+                }
+                for (i in steps downTo 0) {
+                    val x = w * (i.toFloat() / steps)
+                    val angle = (i.toFloat() / steps) * freq * (2.0 * Math.PI).toFloat() + wavePhase + phaseShift + 0.55f
+                    val y = baseY + thickness + kotlin.math.sin(angle.toDouble()).toFloat() * (amplitude * 0.85f)
+                    path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(
+                    path = path,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(ComposeColor.Transparent, colorMid, colorTop, ComposeColor.Transparent),
+                        startY = baseY - amplitude - 24f,
+                        endY = baseY + thickness + amplitude + 24f,
+                    ),
+                )
+            }
+
+            drawWaveRibbon(
+                baseYFraction = 0.28f,
+                amplitude = h * 0.085f,
+                freq = 1.15f,
+                phaseShift = 0f,
+                thickness = h * 0.24f,
+                colorTop = ps4Indigo.copy(alpha = 0.42f * glowPulse),
+                colorMid = ps4Blue.copy(alpha = 0.34f * glowPulse),
+            )
+            drawWaveRibbon(
+                baseYFraction = 0.46f,
+                amplitude = h * 0.095f,
+                freq = 1.0f,
+                phaseShift = 2.1f,
+                thickness = h * 0.26f,
+                colorTop = ps4Sky.copy(alpha = 0.26f * glowPulse),
+                colorMid = ps4Blue.copy(alpha = 0.36f * glowPulse),
+            )
+            drawWaveRibbon(
+                baseYFraction = 0.62f,
+                amplitude = h * 0.07f,
+                freq = 1.3f,
+                phaseShift = 4.2f,
+                thickness = h * 0.18f,
+                colorTop = ps4Indigo.copy(alpha = 0.24f),
+                colorMid = ps4Sky.copy(alpha = 0.18f),
+            )
+
+            // Crisp starfield dust particles
+            val stars = listOf(
+                0.08f to 0.18f, 0.14f to 0.72f, 0.19f to 0.24f, 0.23f to 0.85f,
+                0.27f to 0.12f, 0.31f to 0.64f, 0.36f to 0.91f, 0.44f to 0.14f,
+                0.53f to 0.88f, 0.61f to 0.20f, 0.67f to 0.78f, 0.72f to 0.16f,
+                0.76f to 0.61f, 0.81f to 0.35f, 0.86f to 0.82f, 0.91f to 0.44f,
+                0.94f to 0.74f, 0.05f to 0.52f, 0.48f to 0.08f, 0.64f to 0.94f,
+            )
+            stars.forEachIndexed { idx, (sx, sy) ->
+                val radius = if (idx % 3 == 0) 2.2f else 1.3f
+                val alpha = (0.30f + 0.45f * kotlin.math.abs(kotlin.math.sin((wavePhase + idx * 0.7f).toDouble())).toFloat())
+                drawCircle(
+                    color = ComposeColor(0xFFDCEBFF).copy(alpha = alpha),
+                    radius = radius,
+                    center = Offset(w * sx, h * sy),
+                )
+            }
+        }
+
+        // Top-right action buttons: "Jugar igual" + "Cerrar" (matching reference layout)
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(AegisColors.Marino.copy(alpha = 0.94f))
-                .border(1.dp, AegisColors.Linea, RoundedCornerShape(18.dp))
-                .padding(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(26.dp),
+                .align(Alignment.TopEnd)
+                .padding(top = 20.dp, end = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            // Left: game artwork
+            Ps4ShaderActionTile(
+                label = "Jugar igual",
+                isPlay = true,
+                onClick = onContinueInBackground,
+            )
+            Ps4ShaderActionTile(
+                label = "Cerrar",
+                isPlay = false,
+                onClick = onClose,
+            )
+        }
+
+        // Center hero stack: Cover + PS4 Emblem Badge + Title + Progress Bar + Driver Info
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Game artwork with overlapping circular PS4 emblem badge at bottom-right
             Box(
-                modifier = Modifier
-                    .size(164.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, AegisColors.Linea, RoundedCornerShape(16.dp)),
+                modifier = Modifier.size(width = 186.dp, height = 166.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                if (coverBitmap != null) {
-                    Image(
-                        bitmap = coverBitmap,
-                        contentDescription = gameTitle,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    AegisProceduralCover(
-                        title = gameTitle,
-                        titleId = titleId,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(146.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(ComposeColor(0xFF0E1B31))
+                        .border(1.dp, ComposeColor.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp)),
+                ) {
+                    if (coverBitmap != null) {
+                        Image(
+                            bitmap = coverBitmap,
+                            contentDescription = gameTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        AegisProceduralCover(
+                            title = gameTitle,
+                            titleId = titleId,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+
+                // Circular PS4 PlayStation-symbols badge (bottom-right overlap)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-6).dp, y = (-2).dp)
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(ComposeColor(0xFF0B1628))
+                        .border(2.5.dp, ps4Sky, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Ps4SymbolsEmblem(modifier = Modifier.size(38.dp))
                 }
             }
 
-            // Right: real-time shader/pipeline compilation telemetry
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Game title
+            Text(
+                text = gameTitle,
+                fontFamily = InterFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 23.sp,
+                color = ComposeColor.White,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Sleek PS4 pill progress bar
+            Box(
+                modifier = Modifier
+                    .width(360.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(ComposeColor.White.copy(alpha = 0.14f)),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AegisLoadingSlashes(barWidth = 4.dp, barHeight = 14.dp)
-                    Text(
-                        text = "PRIMERA EJECUCIÓN · COMPILACIÓN DE SOMBREADORES",
-                        style = AegisTextStyles.MonoLabel.copy(color = AegisColors.Corte),
-                    )
-                }
-
-                Text(
-                    text = gameTitle,
-                    style = AegisTextStyles.HeroTitle.copy(fontSize = 26.sp, lineHeight = 30.sp),
-                    maxLines = 2,
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress.fraction.coerceIn(0.03f, 1f))
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(ps4Blue, ps4Sky),
+                            ),
+                        ),
                 )
+            }
 
-                Text(
-                    text = progress.stageTitle,
-                    fontFamily = InterFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                    color = AegisColors.Blanco,
-                )
+            Spacer(modifier = Modifier.height(12.dp))
 
-                val countLabel = if (progress.totalCount > 0) {
-                    "$percent% · ${progress.compiledCount}/${progress.totalCount} PIPELINES"
+            // Status row: "Preparando shaders | 1,420 de 2,500 | 57%"
+            val nf = remember { java.text.NumberFormat.getIntegerInstance() }
+            val primaryLabel = if (progress.stageTitle.contains("Runtime", ignoreCase = true)) {
+                "Preparando runtime PS4"
+            } else {
+                "Preparando shaders"
+            }
+            val progressText = if (progress.totalCount > 0 && progress.compiledCount > 0) {
+                "$primaryLabel  |  ${nf.format(progress.compiledCount)} de ${nf.format(progress.totalCount)}  |  $percent%"
+            } else {
+                "$primaryLabel  |  $percent%"
+            }
+            Text(
+                text = progressText,
+                fontFamily = InterFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                color = ComposeColor(0xFFEAF3FF),
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Driver subtitle
+            Text(
+                text = "Para el driver gráfico ${progress.driverLabel}",
+                fontFamily = InterFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 13.sp,
+                color = ComposeColor(0xFFB3C4DC),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Reassuring footer note
+            Text(
+                text = "Esto ocurre una sola vez por cada driver gráfico. Después el juego iniciará de inmediato.",
+                fontFamily = InterFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.5.sp,
+                color = ComposeColor(0xFF7B8FA9),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Ps4ShaderActionTile(
+    label: String,
+    isPlay: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .aegisFocusable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(ComposeColor(0xFF1A293E).copy(alpha = 0.78f))
+                .border(1.dp, ComposeColor.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val w = size.width
+                val h = size.height
+                if (isPlay) {
+                    val path = Path().apply {
+                        moveTo(w * 0.24f, h * 0.14f)
+                        lineTo(w * 0.86f, h * 0.50f)
+                        lineTo(w * 0.24f, h * 0.86f)
+                        close()
+                    }
+                    drawPath(path = path, color = ComposeColor.White)
                 } else {
-                    "$percent% · ${progress.driverLabel.uppercase()}"
-                }
-
-                AegisTelemetrySlashBar(
-                    label = "Caché Vulkan + JIT FEXCore",
-                    valueText = countLabel,
-                    fraction = progress.fraction,
-                    color = AegisColors.Corte,
-                )
-
-                Text(
-                    text = progress.detailLine,
-                    style = AegisTextStyles.MonoData,
-                    maxLines = 2,
-                )
-
-                Text(
-                    text = "Esto solo ocurre la primera vez (o al cambiar de driver GPU) para reducir tirones durante el juego y los cambios de escena.",
-                    style = AegisTextStyles.Body.copy(fontSize = 12.sp, color = AegisColors.Acero),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AegisSecondaryButton(
-                        text = "Continuar en segundo plano",
-                        cyanBorder = true,
-                        onClick = onContinueInBackground,
+                    val stroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(
+                        color = ComposeColor.White,
+                        start = Offset(w * 0.20f, h * 0.20f),
+                        end = Offset(w * 0.80f, h * 0.80f),
+                        strokeWidth = stroke.width,
+                        cap = StrokeCap.Round,
                     )
-                    AegisSecondaryButton(
-                        text = "Menú / Logs",
-                        onClick = onOpenPause,
+                    drawLine(
+                        color = ComposeColor.White,
+                        start = Offset(w * 0.80f, h * 0.20f),
+                        end = Offset(w * 0.20f, h * 0.80f),
+                        strokeWidth = stroke.width,
+                        cap = StrokeCap.Round,
                     )
                 }
             }
         }
+        Text(
+            text = label,
+            fontFamily = InterFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            color = ComposeColor(0xFFC2D3EA),
+        )
+    }
+}
+
+@Composable
+private fun Ps4SymbolsEmblem(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = 2.2.dp.toPx()
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // Top-left: Triangle (PS4 emerald/cyan accent)
+        val triPath = Path().apply {
+            moveTo(w * 0.26f, h * 0.12f)
+            lineTo(w * 0.42f, h * 0.40f)
+            lineTo(w * 0.10f, h * 0.40f)
+            close()
+        }
+        drawPath(triPath, color = ComposeColor(0xFF40E0B8), style = stroke)
+
+        // Top-right: Circle (PS4 coral/rose accent)
+        drawCircle(
+            color = ComposeColor(0xFFFF6B81),
+            radius = w * 0.15f,
+            center = Offset(w * 0.74f, h * 0.26f),
+            style = stroke,
+        )
+
+        // Bottom-left: Square (PS4 violet/lavender accent)
+        drawRoundRect(
+            color = ComposeColor(0xFFC88BFF),
+            topLeft = Offset(w * 0.12f, h * 0.60f),
+            size = Size(w * 0.28f, h * 0.28f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = stroke,
+        )
+
+        // Bottom-right: Cross (PS4 electric blue accent)
+        val crossColor = ComposeColor(0xFF4DA6FF)
+        drawLine(
+            color = crossColor,
+            start = Offset(w * 0.61f, h * 0.61f),
+            end = Offset(w * 0.87f, h * 0.87f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = crossColor,
+            start = Offset(w * 0.87f, h * 0.61f),
+            end = Offset(w * 0.61f, h * 0.87f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
